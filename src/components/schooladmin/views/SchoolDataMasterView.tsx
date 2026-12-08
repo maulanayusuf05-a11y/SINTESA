@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { schoolAdminStore, SchoolTeacher } from '../../../lib/schoolAdminStore';
 import { compressLogoImage } from '../../../lib/imageUtils';
-import { School, Subject, QuestionBank, ClassRoom, Student } from '../../../types/database';
+import { School, Subject, QuestionBank, ClassRoom, Student, Proctor } from '../../../types/database';
 import { TutWuriLogo } from '../../common/TutWuriLogo';
 import {
   Building2,
@@ -20,6 +21,11 @@ import {
   Layers,
   Sparkles,
   Users,
+  UserCheck,
+  GraduationCap,
+  KeyRound,
+  Mail,
+  Phone,
   Pencil,
   Trash2,
   AlertTriangle,
@@ -35,24 +41,28 @@ interface SchoolDataMasterViewProps {
 }
 
 const normalizeMasterTab = (t?: string): string => {
-  if (t === 'data_sekolah' || t === 'schools') return 'data_sekolah';
+  if (t === 'profil_sekolah' || t === 'data_sekolah' || t === 'schools') return 'profil_sekolah';
   if (t === 'data_kelas' || t === 'classes') return 'data_kelas';
   if (t === 'data_siswa' || t === 'students') return 'data_siswa';
+  if (t === 'data_pengawas' || t === 'proctors') return 'data_pengawas';
+  if (t === 'data_guru' || t === 'teachers') return 'data_guru';
   if (t === 'sarpras') return 'sarpras';
-  return 'data_sekolah';
+  return 'profil_sekolah';
 };
 
 export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   schoolId,
-  subTab = 'data_sekolah',
+  subTab = 'profil_sekolah',
 }) => {
   const { refreshSchoolData } = useAuth();
   const [activeSubTab, setActiveSubTab] = useState<string>(() => normalizeMasterTab(subTab));
   const school = tenantStore.getSchoolById(schoolId) || tenantStore.getSchools()[0];
   const [classes, setClasses] = useState<ClassRoom[]>(() => tenantStore.getClasses(schoolId));
-  const [subjects] = useState<Subject[]>(tenantStore.getSubjects());
-  const [banks] = useState<QuestionBank[]>(tenantStore.getQuestionBanks());
+  const [subjects] = useState<Subject[]>(() => tenantStore.getSubjects(schoolId));
+  const [banks] = useState<QuestionBank[]>(() => tenantStore.getQuestionBanks(schoolId));
   const [students, setStudents] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
+  const [proctors, setProctors] = useState<Proctor[]>(() => tenantStore.getProctors(schoolId));
+  const [teachers, setTeachers] = useState<SchoolTeacher[]>(() => schoolAdminStore.getTeachers(schoolId));
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -149,6 +159,29 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [importRawText, setImportRawText] = useState('');
   const [importDefaultClassId, setImportDefaultClassId] = useState(classes[0]?.id || '');
   const [importPreview, setImportPreview] = useState<ParsedImportStudent[]>([]);
+
+  // 4. DATA PENGAWAS STATE
+  const [proctorSearch, setProctorSearch] = useState('');
+  const [showProctorModal, setShowProctorModal] = useState(false);
+  const [proctorFullName, setProctorFullName] = useState('');
+  const [proctorNip, setProctorNip] = useState('');
+  const [proctorPhone, setProctorPhone] = useState('');
+  const [proctorEmail, setProctorEmail] = useState('');
+  const [proctorPassword, setProctorPassword] = useState('proktor123');
+  const [proctorCreateLogin, setProctorCreateLogin] = useState(true);
+  const [proctorToDelete, setProctorToDelete] = useState<Proctor | null>(null);
+
+  // 5. DATA GURU (OPSIONAL) STATE
+  const [teacherSearch, setTeacherSearch] = useState('');
+  const [showTeacherModal, setShowTeacherModal] = useState(false);
+  const [editingTeacher, setEditingTeacher] = useState<SchoolTeacher | null>(null);
+  const [teacherFullName, setTeacherFullName] = useState('');
+  const [teacherNip, setTeacherNip] = useState('');
+  const [teacherSubjectName, setTeacherSubjectName] = useState('');
+  const [teacherPhone, setTeacherPhone] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherActive, setTeacherActive] = useState(true);
+  const [teacherToDelete, setTeacherToDelete] = useState<SchoolTeacher | null>(null);
 
   // HANDLERS FOR DATA SEKOLAH
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -511,41 +544,181 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     showToast(`${validRows.length} siswa berhasil diimpor ke Data Siswa.`);
   };
 
+  // HANDLERS FOR DATA PENGAWAS
+  const handleAddProctor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!proctorFullName.trim()) return;
+    const nowIso = new Date().toISOString();
+    const userId = generateUuid();
+    const newProctor: Proctor = {
+      id: generateUuid(),
+      school_id: schoolId,
+      user_id: userId,
+      nip: proctorNip.trim() || undefined,
+      full_name: proctorFullName.trim(),
+      phone: proctorPhone.trim() || undefined,
+      is_active: true,
+      created_at: nowIso,
+    };
+    tenantStore.addProctor(newProctor);
+
+    if (proctorCreateLogin && proctorEmail.trim()) {
+      tenantStore.saveProfile({
+        id: userId,
+        school_id: schoolId,
+        full_name: proctorFullName.trim(),
+        email: proctorEmail.trim().toLowerCase(),
+        phone: proctorPhone.trim() || undefined,
+        role: 'proctor',
+        password: proctorPassword.trim() || 'proktor123',
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
+
+    setProctors(tenantStore.getProctors(schoolId));
+    setShowProctorModal(false);
+    setProctorFullName('');
+    setProctorNip('');
+    setProctorPhone('');
+    setProctorEmail('');
+    setProctorPassword('proktor123');
+    showToast(`Pengawas "${newProctor.full_name}" berhasil ditambahkan.`);
+  };
+
+  const handleConfirmDeleteProctor = () => {
+    if (!proctorToDelete) return;
+    const name = proctorToDelete.full_name;
+    tenantStore.deleteProctor(proctorToDelete.id);
+    setProctors(tenantStore.getProctors(schoolId));
+    setProctorToDelete(null);
+    showToast(`Data pengawas "${name}" telah dihapus.`);
+  };
+
+  // HANDLERS FOR DATA GURU (OPSIONAL)
+  const handleOpenAddTeacher = () => {
+    setEditingTeacher(null);
+    setTeacherFullName('');
+    setTeacherNip('');
+    setTeacherSubjectName(subjects[0]?.name || '');
+    setTeacherPhone('');
+    setTeacherEmail('');
+    setTeacherActive(true);
+    setShowTeacherModal(true);
+  };
+
+  const handleOpenEditTeacher = (t: SchoolTeacher) => {
+    setEditingTeacher(t);
+    setTeacherFullName(t.full_name);
+    setTeacherNip(t.nip || '');
+    setTeacherSubjectName(t.subject_name || '');
+    setTeacherPhone(t.phone || '');
+    setTeacherEmail(t.email || '');
+    setTeacherActive(t.is_active);
+    setShowTeacherModal(true);
+  };
+
+  const handleSaveTeacher = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teacherFullName.trim()) return;
+    const saved = schoolAdminStore.saveTeacher({
+      id: editingTeacher?.id,
+      school_id: schoolId,
+      full_name: teacherFullName.trim(),
+      nip: teacherNip.trim() || undefined,
+      subject_name: teacherSubjectName.trim() || undefined,
+      phone: teacherPhone.trim() || undefined,
+      email: teacherEmail.trim() || undefined,
+      is_active: teacherActive,
+    });
+    setTeachers(schoolAdminStore.getTeachers(schoolId));
+    setShowTeacherModal(false);
+    setEditingTeacher(null);
+    showToast(
+      editingTeacher
+        ? `Data guru "${saved.full_name}" diperbarui.`
+        : `Data guru "${saved.full_name}" berhasil ditambahkan.`
+    );
+  };
+
+  const handleConfirmDeleteTeacher = () => {
+    if (!teacherToDelete) return;
+    const name = teacherToDelete.full_name;
+    schoolAdminStore.deleteTeacher(teacherToDelete.id);
+    setTeachers(schoolAdminStore.getTeachers(schoolId));
+    setTeacherToDelete(null);
+    showToast(`Data guru "${name}" telah dihapus.`);
+  };
+
+  const filteredProctors = proctors.filter((p) => {
+    const q = proctorSearch.toLowerCase();
+    return (
+      p.full_name.toLowerCase().includes(q) ||
+      (p.nip || '').toLowerCase().includes(q) ||
+      (p.phone || '').toLowerCase().includes(q)
+    );
+  });
+
+  const filteredTeachers = teachers.filter((t) => {
+    const q = teacherSearch.toLowerCase();
+    return (
+      t.full_name.toLowerCase().includes(q) ||
+      (t.nip || '').toLowerCase().includes(q) ||
+      (t.subject_name || '').toLowerCase().includes(q)
+    );
+  });
+
+  const profiles = tenantStore.getProfiles();
+
   return (
     <div className="space-y-5">
       {/* Scope Banner: Menegaskan cakupan data HANYA sekolah ini dan submenu yang sedang aktif */}
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm border border-blue-800/40">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-            {activeSubTab === 'data_kelas' || activeSubTab === 'classes' ? (
+            {activeSubTab === 'data_kelas' ? (
               <>
                 <Layers className="w-5 h-5 text-blue-400" />
                 <span>Data Kelas (Rombongan Belajar) • {school?.name}</span>
               </>
-            ) : activeSubTab === 'data_siswa' || activeSubTab === 'students' ? (
+            ) : activeSubTab === 'data_siswa' ? (
               <>
                 <Users className="w-5 h-5 text-blue-400" />
                 <span>Data Siswa Terdaftar • {school?.name}</span>
               </>
+            ) : activeSubTab === 'data_pengawas' ? (
+              <>
+                <UserCheck className="w-5 h-5 text-blue-400" />
+                <span>Data Pengawas & Proktor Ujian • {school?.name}</span>
+              </>
+            ) : activeSubTab === 'data_guru' ? (
+              <>
+                <GraduationCap className="w-5 h-5 text-blue-400" />
+                <span>Data Guru (Opsional) • {school?.name}</span>
+              </>
             ) : (
               <>
                 <Building2 className="w-5 h-5 text-blue-400" />
-                <span>Data Sekolah (Identitas Satuan Pendidikan) • {school?.name}</span>
+                <span>Profil Sekolah (Identitas Satuan Pendidikan) • {school?.name}</span>
               </>
             )}
           </h1>
           <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
-            {activeSubTab === 'data_kelas' || activeSubTab === 'classes'
+            {activeSubTab === 'data_kelas'
               ? `Kelola daftar rombongan belajar (Kelas 1 s/d 6 SD), kapasitas peserta didik, dan penambahan rombel baru di ${school?.name}.`
-              : activeSubTab === 'data_siswa' || activeSubTab === 'students'
+              : activeSubTab === 'data_siswa'
               ? `Daftar master seluruh peserta didik terdaftar pada satuan pendidikan ${school?.name}.`
+              : activeSubTab === 'data_pengawas'
+              ? `Kelola daftar guru pengawas dan proktor ruang ujian beserta akun login ruang tes di ${school?.name}.`
+              : activeSubTab === 'data_guru'
+              ? `Data guru mata pelajaran dan wali kelas (opsional) sebagai referensi bank soal & administrasi ${school?.name}.`
               : `Informasi dan identitas resmi ${school?.name} yang terdaftar di sistem asesmen nasional SINTESA.`}
           </p>
         </div>
       </div>
 
-      {/* 1. SUBTAB: DATA SEKOLAH (Identitas Satuan Pendidikan) */}
-      {(activeSubTab === 'data_sekolah' || activeSubTab === 'schools' || (!activeSubTab && activeSubTab !== 'data_kelas' && activeSubTab !== 'data_siswa')) && (
+      {/* 1. SUBTAB: PROFIL SEKOLAH (Identitas Satuan Pendidikan) */}
+      {activeSubTab === 'profil_sekolah' && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -1146,6 +1319,208 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 <li>• Status Uji Coba: <strong className="text-emerald-600">Stabil (Latensi 4ms)</strong></li>
               </ul>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. SUBTAB: DATA PENGAWAS */}
+      {activeSubTab === 'data_pengawas' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                Data Pengawas & Proktor Ruang ({filteredProctors.length} Orang)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daftar pengawas dan proktor yang bertugas mengawasi jalannya ujian pada {school?.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowProctorModal(true)}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Pengawas</span>
+            </button>
+          </div>
+
+          <div className="relative text-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cari nama pengawas, NIP, atau nomor HP..."
+              value={proctorSearch}
+              onChange={(e) => setProctorSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">No</th>
+                  <th className="py-2.5 px-3">Nama Pengawas / Proktor</th>
+                  <th className="py-2.5 px-3">NIP</th>
+                  <th className="py-2.5 px-3">Akun Login</th>
+                  <th className="py-2.5 px-3">Telepon</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredProctors.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-400">
+                      Belum ada data pengawas atau proktor ruang terdaftar di {school?.name}. Klik <strong>Tambah Pengawas</strong> untuk menambahkan.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProctors.map((p, idx) => {
+                    const loginProfile = profiles.find((pr) => pr.id === p.user_id);
+                    return (
+                      <tr key={p.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">{p.full_name}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-600">{p.nip || '-'}</td>
+                        <td className="py-2.5 px-3 font-mono text-blue-700">
+                          {loginProfile ? loginProfile.email : <span className="text-slate-400">Belum ada akun</span>}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">{p.phone || '-'}</td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              p.is_active
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {p.is_active ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setProctorToDelete(p)}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                            title="Hapus Pengawas"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 6. SUBTAB: DATA GURU (OPSIONAL) */}
+      {activeSubTab === 'data_guru' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-blue-600" />
+                Data Guru Sekolah — Opsional ({filteredTeachers.length} Guru)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daftar pendidik atau guru mata pelajaran untuk kebutuhan referensi penyusun soal dan wali kelas di {school?.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenAddTeacher}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Data Guru</span>
+            </button>
+          </div>
+
+          <div className="relative text-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cari nama guru, NIP, atau mata pelajaran..."
+              value={teacherSearch}
+              onChange={(e) => setTeacherSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">No</th>
+                  <th className="py-2.5 px-3">Nama Guru</th>
+                  <th className="py-2.5 px-3">NIP</th>
+                  <th className="py-2.5 px-3">Mata Pelajaran / Tugas</th>
+                  <th className="py-2.5 px-3">Kontak</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTeachers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-400">
+                      Belum ada data guru yang ditambahkan (opsional). Klik <strong>Tambah Data Guru</strong> jika ingin mencatat pendidik sekolah.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTeachers.map((t, idx) => (
+                    <tr key={t.id} className="hover:bg-slate-50/80">
+                      <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">{t.full_name}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-600">{t.nip || '-'}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{t.subject_name || '-'}</td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        <div>{t.phone || '-'}</div>
+                        {t.email && <div className="text-[10px] text-slate-400">{t.email}</div>}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            t.is_active
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {t.is_active ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditTeacher(t)}
+                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                            title="Edit Guru"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTeacherToDelete(t)}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                            title="Hapus Guru"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -1776,6 +2151,293 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 <span>
                   Import {importPreview.filter((r) => r.status === 'valid').length} Siswa Valid
                 </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah Pengawas */}
+      {showProctorModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                Tambah Pengawas / Proktor Ujian
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowProctorModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddProctor} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Budi Santoso, S.Pd"
+                  value={proctorFullName}
+                  onChange={(e) => setProctorFullName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">NIP (Opsional)</label>
+                  <input
+                    type="text"
+                    placeholder="19850312..."
+                    value={proctorNip}
+                    onChange={(e) => setProctorNip(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">No. Telepon / WA</label>
+                  <input
+                    type="text"
+                    placeholder="0812..."
+                    value={proctorPhone}
+                    onChange={(e) => setProctorPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={proctorCreateLogin}
+                    onChange={(e) => setProctorCreateLogin(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span>Buat Akun Login Portal Pengawas</span>
+                </label>
+                {proctorCreateLogin && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <label className="block text-slate-600 font-medium mb-1">Email / Username *</label>
+                      <input
+                        type="text"
+                        required={proctorCreateLogin}
+                        placeholder="proktor1@sekolah.sch.id"
+                        value={proctorEmail}
+                        onChange={(e) => setProctorEmail(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 font-medium mb-1">Kata Sandi Awal *</label>
+                      <input
+                        type="text"
+                        required={proctorCreateLogin}
+                        value={proctorPassword}
+                        onChange={(e) => setProctorPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowProctorModal(false)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
+                >
+                  Simpan Pengawas
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Pengawas */}
+      {proctorToDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Hapus Data Pengawas?</h3>
+                <p className="text-xs text-slate-500">Data pengawas akan dihapus dari daftar sekolah.</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              Anda akan menghapus <strong>{proctorToDelete.full_name}</strong> dari daftar pengawas {school?.name}.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setProctorToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteProctor}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
+              >
+                Hapus Pengawas
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah / Edit Guru */}
+      {showTeacherModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-blue-600" />
+                {editingTeacher ? 'Edit Data Guru' : 'Tambah Data Guru (Opsional)'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTeacherModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTeacher} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Nama Lengkap & Gelar *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Siti Aminah, S.Pd"
+                  value={teacherFullName}
+                  onChange={(e) => setTeacherFullName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">NIP / NUPTK</label>
+                  <input
+                    type="text"
+                    value={teacherNip}
+                    onChange={(e) => setTeacherNip(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Mata Pelajaran / Bidang</label>
+                  <input
+                    type="text"
+                    list="subject-list-options"
+                    placeholder="Contoh: Matematika"
+                    value={teacherSubjectName}
+                    onChange={(e) => setTeacherSubjectName(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                  />
+                  <datalist id="subject-list-options">
+                    {subjects.map((sub) => (
+                      <option key={sub.id} value={sub.name} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Telepon / HP</label>
+                  <input
+                    type="text"
+                    value={teacherPhone}
+                    onChange={(e) => setTeacherPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={teacherEmail}
+                    onChange={(e) => setTeacherEmail(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={teacherActive}
+                  onChange={(e) => setTeacherActive(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600"
+                />
+                <span>Status Guru Aktif Mengajar</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTeacherModal(false)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
+                >
+                  Simpan Data Guru
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Guru */}
+      {teacherToDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Hapus Data Guru?</h3>
+                <p className="text-xs text-slate-500">Tindakan ini tidak dapat dibatalkan.</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              Anda akan menghapus data guru <strong>{teacherToDelete.full_name}</strong> dari {school?.name}.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setTeacherToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteTeacher}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
+              >
+                Hapus Data Guru
               </button>
             </div>
           </div>

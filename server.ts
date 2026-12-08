@@ -7,12 +7,12 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   AI_QUESTION_SYSTEM_INSTRUCTION,
   AI_QUESTIONS_OBJECT_JSON_SCHEMA,
-  AiProviderId,
-  ResolvedAiProvider,
+  type AiProviderId,
+  type ResolvedAiProvider,
   buildGenerateQuestionsPrompt,
   buildDocumentParsePrompt,
   normalizeAiQuestions,
-} from './shared/aiQuestionPrompts';
+} from './shared/aiQuestionPrompts.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

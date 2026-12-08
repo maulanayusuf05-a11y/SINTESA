@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
@@ -72,6 +72,7 @@ import {
 
 interface SchoolBankSoalViewProps {
   schoolId: string;
+  initialViewMode?: 'banks' | 'exams';
 }
 
 interface DraftQuestionItem {
@@ -152,11 +153,19 @@ const createEmptyQuestionForm = (
   complex_scoring: 'partial',
 });
 
-export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId }) => {
+export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
+  schoolId,
+  initialViewMode = 'banks',
+}) => {
   const { user } = useAuth();
   const school = tenantStore.getSchoolById(schoolId);
 
-  const [viewMode, setViewMode] = useState<'banks' | 'exams'>('banks');
+  const [viewMode, setViewMode] = useState<'banks' | 'exams'>(initialViewMode);
+
+  useEffect(() => {
+    setViewMode(initialViewMode);
+    setSelectedBank(null);
+  }, [initialViewMode]);
   const [banks, setBanks] = useState<QuestionBank[]>(() => tenantStore.getQuestionBanks(schoolId));
   const [subjects, setSubjects] = useState<Subject[]>(() => tenantStore.getSubjects(schoolId));
   const [exams, setExams] = useState<Exam[]>(() => tenantStore.getExams(schoolId));
@@ -976,15 +985,31 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
           <div>
             <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <FileText className="w-5 h-5 text-blue-400" />
-              <span>Bank Soal &amp; Jadwal Sesi • {school?.name || 'Sekolah'}</span>
+              <span>
+                {viewMode === 'exams' ? 'Data Ujian Sekolah' : 'Bank Soal Sekolah'} • {school?.name || 'Sekolah'}
+              </span>
             </h1>
             <p className="text-xs text-blue-200 mt-1 max-w-2xl">
-              Buat soal otomatis dengan AI, unggah naskah soal PDF / Word (.docx), edit kunci jawaban untuk{' '}
-              <strong>PG Tunggal</strong>, <strong>PG Kompleks</strong>, dan <strong>PG Kategori</strong>, lalu terbitkan sesi ujian.
+              {viewMode === 'exams'
+                ? 'Kelola paket ujian, durasi, KKM, acak soal/opsi, serta terbitkan token ujian untuk peserta didik.'
+                : 'Buat soal otomatis dengan AI, unggah naskah soal PDF / Word (.docx), dan edit kunci jawaban untuk PG Tunggal, PG Kompleks, dan PG Kategori.'}
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => {
+                setSelectedBank(null);
+                setViewMode('exams');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                viewMode === 'exams'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              Data Ujian ({exams.length})
+            </button>
             <button
               onClick={() => {
                 setSelectedBank(null);
@@ -997,19 +1022,6 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               }`}
             >
               Bank Soal ({banks.length})
-            </button>
-            <button
-              onClick={() => {
-                setSelectedBank(null);
-                setViewMode('exams');
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                viewMode === 'exams'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              Paket &amp; Jadwal Ujian ({exams.length})
             </button>
           </div>
         </div>
