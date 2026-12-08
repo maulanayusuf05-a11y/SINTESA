@@ -14,7 +14,6 @@ import {
   Plus,
   CheckCircle,
   Save,
-  ShieldCheck,
   Cpu,
   Wifi,
   Server,
@@ -117,6 +116,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [editClassSection, setEditClassSection] = useState('A');
 
   const [classToDelete, setClassToDelete] = useState<ClassRoom | null>(null);
+  const [showDeleteAllClassesConfirm, setShowDeleteAllClassesConfirm] = useState(false);
 
   // 3. DATA SISWA CRUD STATE
   const [showAddStudent, setShowAddStudent] = useState(false);
@@ -262,6 +262,21 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     }
   };
 
+  const handleConfirmDeleteAllClasses = () => {
+    const { deletedClassesCount, deletedStudentsCount } = tenantStore.deleteAllClasses(schoolId);
+    setClasses([]);
+    setStudents(tenantStore.getStudents(schoolId));
+    setStudentClassFilter('all');
+    setNewStudentClassId('');
+    setImportDefaultClassId('');
+    setShowDeleteAllClassesConfirm(false);
+    if (deletedStudentsCount > 0) {
+      showToast(`Semua ${deletedClassesCount} rombel dan ${deletedStudentsCount} data siswa terkait telah dihapus.`);
+    } else {
+      showToast(`Semua ${deletedClassesCount} rombel kelas telah dihapus.`);
+    }
+  };
+
   // HANDLERS FOR DATA SISWA
   const handleAddStudent = (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,7 +286,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       id: generateUuid(),
       school_id: schoolId,
       class_id: targetClass?.id || '',
-      class_name: targetClass?.name || 'Kelas 6A',
+      class_name: targetClass?.name || '-',
       nisn: newStudentNisn.trim(),
       full_name: newStudentName.trim(),
       gender: newStudentGender,
@@ -500,57 +515,32 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     <div className="space-y-5">
       {/* Scope Banner: Menegaskan cakupan data HANYA sekolah ini dan submenu yang sedang aktif */}
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm border border-blue-800/40">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded text-[10px] font-bold uppercase tracking-wider">
-                {activeSubTab === 'data_kelas' || activeSubTab === 'classes'
-                  ? 'Data Master • Kelas & Rombel'
-                  : activeSubTab === 'data_siswa' || activeSubTab === 'students'
-                  ? 'Data Master • Siswa Terdaftar'
-                  : 'Data Master • Satuan Pendidikan'}
-              </span>
-              <span className="text-slate-400 text-xs">•</span>
-              <span className="text-xs text-blue-200 font-mono">NPSN: {school?.npsn}</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              {activeSubTab === 'data_kelas' || activeSubTab === 'classes' ? (
-                <>
-                  <Layers className="w-5 h-5 text-blue-400" />
-                  <span>Data Kelas (Rombongan Belajar) • {school?.name}</span>
-                </>
-              ) : activeSubTab === 'data_siswa' || activeSubTab === 'students' ? (
-                <>
-                  <Users className="w-5 h-5 text-blue-400" />
-                  <span>Data Siswa Terdaftar • {school?.name}</span>
-                </>
-              ) : (
-                <>
-                  <Building2 className="w-5 h-5 text-blue-400" />
-                  <span>Data Sekolah (Identitas Satuan Pendidikan) • {school?.name}</span>
-                </>
-              )}
-            </h1>
-            <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
-              {activeSubTab === 'data_kelas' || activeSubTab === 'classes'
-                ? `Kelola daftar rombongan belajar (Kelas 1 s/d 6 SD), kapasitas peserta didik, dan penambahan rombel baru di ${school?.name}.`
-                : activeSubTab === 'data_siswa' || activeSubTab === 'students'
-                ? `Daftar master seluruh peserta didik terdaftar pada satuan pendidikan ${school?.name}.`
-                : `Informasi dan identitas resmi ${school?.name} yang terdaftar di sistem asesmen nasional SINTESA.`}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-3 py-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>
-                {activeSubTab === 'data_kelas' || activeSubTab === 'classes'
-                  ? `${classes.length} Rombel`
-                  : activeSubTab === 'data_siswa' || activeSubTab === 'students'
-                  ? `${students.length} Siswa`
-                  : 'Tenant Terisolasi'}
-              </span>
-            </span>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            {activeSubTab === 'data_kelas' || activeSubTab === 'classes' ? (
+              <>
+                <Layers className="w-5 h-5 text-blue-400" />
+                <span>Data Kelas (Rombongan Belajar) • {school?.name}</span>
+              </>
+            ) : activeSubTab === 'data_siswa' || activeSubTab === 'students' ? (
+              <>
+                <Users className="w-5 h-5 text-blue-400" />
+                <span>Data Siswa Terdaftar • {school?.name}</span>
+              </>
+            ) : (
+              <>
+                <Building2 className="w-5 h-5 text-blue-400" />
+                <span>Data Sekolah (Identitas Satuan Pendidikan) • {school?.name}</span>
+              </>
+            )}
+          </h1>
+          <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
+            {activeSubTab === 'data_kelas' || activeSubTab === 'classes'
+              ? `Kelola daftar rombongan belajar (Kelas 1 s/d 6 SD), kapasitas peserta didik, dan penambahan rombel baru di ${school?.name}.`
+              : activeSubTab === 'data_siswa' || activeSubTab === 'students'
+              ? `Daftar master seluruh peserta didik terdaftar pada satuan pendidikan ${school?.name}.`
+              : `Informasi dan identitas resmi ${school?.name} yang terdaftar di sistem asesmen nasional SINTESA.`}
+          </p>
         </div>
       </div>
 
@@ -765,13 +755,25 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   Daftar rombel aktif untuk penempatan peserta didik dan pembagian sesi tes asesmen
                 </p>
               </div>
-              <button
-                onClick={() => setShowAddClass(true)}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition self-start sm:self-auto shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Rombel Kelas</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {classes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteAllClassesConfirm(true)}
+                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Semua Kelas</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowAddClass(true)}
+                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Rombel Kelas</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -1333,6 +1335,53 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
           </div>
         );
       })()}
+
+      {/* Modal Konfirmasi Hapus Semua Kelas */}
+      {showDeleteAllClassesConfirm && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Hapus Semua Kelas ({classes.length} Rombel)?</h3>
+                <p className="text-xs text-slate-500">Tindakan ini permanen dan tidak dapat dibatalkan.</p>
+              </div>
+            </div>
+            <div className="text-xs text-slate-700 bg-rose-50/70 p-3.5 rounded-xl border border-rose-200 space-y-2">
+              <p>
+                Anda akan menghapus seluruh <strong>{classes.length} rombel kelas</strong> di {school?.name}.
+              </p>
+              {students.length > 0 ? (
+                <p className="text-rose-700 font-semibold leading-relaxed">
+                  Perhatian: Seluruh data siswa yang terdaftar ({students.length} siswa) beserta sesi ujian dan akun peserta terkait juga akan ikut terhapus secara permanen.
+                </p>
+              ) : (
+                <p className="text-slate-600">
+                  Data kelas akan dikosongkan dan Anda dapat menambahkan rombel baru kapan saja.
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteAllClassesConfirm(false)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteAllClasses}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
+              >
+                Ya, Hapus Semua Kelas
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Tambah Siswa */}
       {showAddStudent && (

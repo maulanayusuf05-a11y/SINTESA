@@ -380,17 +380,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const createdClasses: ClassRoom[] = [];
-    for (let grade = 1; grade <= 6; grade++) {
-      createdClasses.push({
-        id: generateUuid(),
-        school_id: newSchoolId,
-        grade_level: grade as 1 | 2 | 3 | 4 | 5 | 6,
-        section: 'A',
-        name: `Kelas ${grade}-A`,
-        academic_year_id: 'ay-2025-2026',
-        created_at: nowIso,
-      });
-    }
 
     const defaultSubjects: { code: string; name: string }[] = [
       { code: 'PKN-SD', name: 'Pendidikan Pancasila' },
@@ -443,7 +432,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         npsn: data.npsn,
         school_name: data.school_name,
         admin_name: data.admin_name,
-        default_classes_created: 6,
+        default_classes_created: 0,
       },
     });
 

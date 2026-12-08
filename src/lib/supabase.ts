@@ -1019,6 +1019,90 @@ class MultiTenantStore {
     return { deletedStudentsCount: studentsInClass.length };
   }
 
+  deleteAllClasses(schoolId: string): { deletedClassesCount: number; deletedStudentsCount: number } {
+    const allClasses = this.get<ClassRoom[]>('classes', INITIAL_CLASSES);
+    const schoolClasses = allClasses.filter((c) => c.school_id === schoolId);
+    const schoolClassIds = new Set(schoolClasses.map((c) => c.id));
+    this.set(
+      'classes',
+      allClasses.filter((c) => c.school_id !== schoolId)
+    );
+
+    const allStudents = this.get<Student[]>('students', INITIAL_STUDENTS);
+    const studentsInSchoolClasses = allStudents.filter(
+      (s) => s.school_id === schoolId && schoolClassIds.has(s.class_id)
+    );
+    const deletedStudentIds = new Set(studentsInSchoolClasses.map((s) => s.id));
+    if (deletedStudentIds.size > 0) {
+      this.set(
+        'students',
+        allStudents.filter((s) => !deletedStudentIds.has(s.id))
+      );
+
+      const allSessions = this.get<ExamSession[]>('sessions', INITIAL_SESSIONS);
+      this.set(
+        'sessions',
+        allSessions.filter((sess) => !deletedStudentIds.has(sess.student_id))
+      );
+
+      const linkedUserIds = new Set(
+        studentsInSchoolClasses.map((s) => s.user_id).filter((uid): uid is string => Boolean(uid))
+      );
+      const studentKeys = new Set(
+        studentsInSchoolClasses.map((s) => `${s.school_id}:${s.nisn.trim().toLowerCase()}`)
+      );
+      const allProfiles = this.getProfiles();
+      const matchedProfiles = allProfiles.filter(
+        (p) =>
+          p.role === 'student' &&
+          (linkedUserIds.has(p.id) ||
+            (p.school_id &&
+              studentKeys.has(
+                `${p.school_id}:${(p.email || '').split('@')[0].trim().toLowerCase()}`
+              )))
+      );
+      const profileIdsToDelete = matchedProfiles.map((p) => p.id);
+      if (profileIdsToDelete.length > 0) {
+        const profileSet = new Set(profileIdsToDelete);
+        this.set(
+          'profiles',
+          allProfiles.filter((p) => !profileSet.has(p.id))
+        );
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const client = supabase;
+        const dbSchoolId = toDbUuid(schoolId);
+        const dbStudentIds = studentsInSchoolClasses.map((s) => toDbUuid(s.id));
+        const dbProfileIds = profileIdsToDelete.map((id) => toDbUuid(id));
+        this.runBg(
+          'deleteAllClasses',
+          (async () => {
+            if (dbStudentIds.length > 0) {
+              await client.from('students').delete().in('id', dbStudentIds);
+            }
+            if (dbProfileIds.length > 0) {
+              await client.from('profiles').delete().in('id', dbProfileIds);
+            }
+            return client.from('classes').delete().eq('school_id', dbSchoolId);
+          })()
+        );
+      }
+    } else if (isSupabaseConfigured && supabase && schoolClasses.length > 0) {
+      const client = supabase;
+      const dbSchoolId = toDbUuid(schoolId);
+      this.runBg(
+        'deleteAllClasses',
+        client.from('classes').delete().eq('school_id', dbSchoolId)
+      );
+    }
+
+    return {
+      deletedClassesCount: schoolClasses.length,
+      deletedStudentsCount: studentsInSchoolClasses.length,
+    };
+  }
+
   // Students
   getStudents(schoolId?: string | null): Student[] {
     const all = this.get<Student[]>('students', INITIAL_STUDENTS);

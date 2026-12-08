@@ -10,7 +10,6 @@ import {
   Search,
   Plus,
   QrCode,
-  ShieldCheck,
   CheckCircle,
   FileSpreadsheet,
   Download,
@@ -80,7 +79,7 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
       id: generateUuid(),
       school_id: schoolId,
       class_id: classId,
-      class_name: selectedCls?.name || 'Kelas 6A',
+      class_name: selectedCls?.name || '-',
       nisn: nisn.trim(),
       full_name: fullName.trim(),
       gender: gender,
@@ -161,68 +160,39 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
     <div className="space-y-5">
       {/* Scope Banner: Menegaskan cakupan data HANYA peserta sekolah ini dan submenu yang sedang aktif */}
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm border border-blue-800/40">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded text-[10px] font-bold uppercase tracking-wider">
-                {activeSubTab === 'generate_nomor' || activeSubTab === 'generate'
-                  ? 'Data Peserta • Penomoran Resmi'
-                  : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu'
-                  ? 'Data Peserta • Kartu Login Siswa'
-                  : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt'
-                  ? 'Data Peserta • Rekapitulasi DNT'
-                  : 'Data Peserta • Peserta Ujian'}
-              </span>
-              <span className="text-slate-400 text-xs">•</span>
-              <span className="text-xs text-blue-200 font-mono">NPSN: {school?.npsn}</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              {activeSubTab === 'generate_nomor' || activeSubTab === 'generate' ? (
-                <>
-                  <KeyRound className="w-5 h-5 text-blue-400" />
-                  <span>Generate Nomor Peserta Ujian • {school?.name}</span>
-                </>
-              ) : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu' ? (
-                <>
-                  <Printer className="w-5 h-5 text-blue-400" />
-                  <span>Cetak Kartu Login Peserta • {school?.name}</span>
-                </>
-              ) : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt' ? (
-                <>
-                  <FileCheck2 className="w-5 h-5 text-blue-400" />
-                  <span>Rekap Daftar Nominasi Tetap (DNT) • {school?.name}</span>
-                </>
-              ) : (
-                <>
-                  <Users className="w-5 h-5 text-blue-400" />
-                  <span>Daftar Peserta Ujian • {school?.name}</span>
-                </>
-              )}
-            </h1>
-            <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
-              {activeSubTab === 'generate_nomor' || activeSubTab === 'generate'
-                ? `Pembuatan otomatis nomor peserta asesmen berstandar nasional per rombel untuk seluruh siswa yang terdaftar di ${school?.name}.`
-                : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu'
-                ? `Cetak kartu login resmi ujian berisi NISN, akun username, password ujian, dan QR Code untuk seluruh peserta di ${school?.name}.`
-                : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt'
-                ? `Dokumen pengesahan resmi Daftar Nominasi Tetap (DNT) peserta asesmen SINTESA yang telah divalidasi untuk ${school?.name}.`
-                : `Pengelolaan data biodata peserta tes, penempatan rombel, dan verifikasi status aktif peserta asesmen di ${school?.name}.`}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-3 py-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>
-                {activeSubTab === 'generate_nomor' || activeSubTab === 'generate'
-                  ? `${filteredStudents.length} Siap Digenerate`
-                  : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu'
-                  ? `${students.length} Kartu`
-                  : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt'
-                  ? `${students.length} Siswa DNT`
-                  : `Total: ${students.length} Peserta`}
-              </span>
-            </span>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            {activeSubTab === 'generate_nomor' || activeSubTab === 'generate' ? (
+              <>
+                <KeyRound className="w-5 h-5 text-blue-400" />
+                <span>Generate Nomor Peserta Ujian • {school?.name}</span>
+              </>
+            ) : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu' ? (
+              <>
+                <Printer className="w-5 h-5 text-blue-400" />
+                <span>Cetak Kartu Login Peserta • {school?.name}</span>
+              </>
+            ) : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt' ? (
+              <>
+                <FileCheck2 className="w-5 h-5 text-blue-400" />
+                <span>Rekap Daftar Nominasi Tetap (DNT) • {school?.name}</span>
+              </>
+            ) : (
+              <>
+                <Users className="w-5 h-5 text-blue-400" />
+                <span>Daftar Peserta Ujian • {school?.name}</span>
+              </>
+            )}
+          </h1>
+          <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
+            {activeSubTab === 'generate_nomor' || activeSubTab === 'generate'
+              ? `Pembuatan otomatis nomor peserta asesmen berstandar nasional per rombel untuk seluruh siswa yang terdaftar di ${school?.name}.`
+              : activeSubTab === 'cetak_kartu' || activeSubTab === 'kartu'
+              ? `Cetak kartu login resmi ujian berisi NISN, akun username, password ujian, dan QR Code untuk seluruh peserta di ${school?.name}.`
+              : activeSubTab === 'rekap_dnt' || activeSubTab === 'dnt'
+              ? `Dokumen pengesahan resmi Daftar Nominasi Tetap (DNT) peserta asesmen SINTESA yang telah divalidasi untuk ${school?.name}.`
+              : `Pengelolaan data biodata peserta tes, penempatan rombel, dan verifikasi status aktif peserta asesmen di ${school?.name}.`}
+          </p>
         </div>
       </div>
 
@@ -301,7 +271,7 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
                     <td className="py-2.5 px-3 font-mono font-bold text-blue-700">{st.nisn}</td>
                     <td className="py-2.5 px-3 font-semibold text-slate-900">{st.full_name}</td>
                     <td className="py-2.5 px-3 text-slate-600">{st.gender}</td>
-                    <td className="py-2.5 px-3 text-slate-700">{st.class_name || 'Kelas 6A'}</td>
+                    <td className="py-2.5 px-3 text-slate-700">{st.class_name || '-'}</td>
                     <td className="py-2.5 px-3">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         Tervalidasi
@@ -479,7 +449,7 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
                       <div>
                         <span className="text-[10px] text-slate-400 block">NISN / Rombel:</span>
                         <span className="font-mono font-semibold text-slate-700">
-                          {st.nisn} • {st.class_name || 'Kelas 6'}
+                          {st.nisn} • {st.class_name || '-'}
                         </span>
                       </div>
                     </div>
@@ -558,7 +528,7 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
                     <td className="py-2 px-3 font-mono text-slate-600">{st.nisn}</td>
                     <td className="py-2 px-3 font-semibold text-slate-900">{st.full_name}</td>
                     <td className="py-2 px-3 text-slate-600">{st.gender}</td>
-                    <td className="py-2 px-3 text-slate-700">{st.class_name || 'Kelas 6A'}</td>
+                    <td className="py-2 px-3 text-slate-700">{st.class_name || '-'}</td>
                     <td className="py-2 px-3 text-slate-300 font-mono">..................</td>
                   </tr>
                 ))}

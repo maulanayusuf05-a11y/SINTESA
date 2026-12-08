@@ -57,30 +57,15 @@ export const SchoolMultiTenantView: React.FC<SchoolMultiTenantViewProps> = ({
     <div className="space-y-5">
       {/* Scope Banner */}
       <div className="bg-gradient-to-r from-purple-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-5 shadow-sm border border-purple-800/40">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 bg-purple-500/20 text-purple-300 border border-purple-400/30 rounded text-[10px] font-bold uppercase tracking-wider">
-                Cakupan Data Sekolah Saya
-              </span>
-              <span className="text-slate-400 text-xs">•</span>
-              <span className="text-xs text-purple-200 font-mono">Tenant ID: {school?.id || schoolId || '-'}</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-purple-400" />
-              <span>Fitur Multi-Tenant • {school?.name || 'Satuan Pendidikan'}</span>
-            </h1>
-            <p className="text-xs text-purple-200 mt-1 max-w-2xl leading-relaxed">
-              Status isolasi data (Row Level Security), hak akses tenant independen, dan sinkronisasi dua arah antara{' '}
-              <strong>{school?.name || 'sekolah Anda'}</strong> dengan Super Admin Pusat.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-3 py-1.5 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-purple-400" />
-              <span>RLS Enforced: Aktif</span>
-            </span>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-purple-400" />
+            <span>Fitur Multi-Tenant • {school?.name || 'Satuan Pendidikan'}</span>
+          </h1>
+          <p className="text-xs text-purple-200 mt-1 max-w-2xl leading-relaxed">
+            Status isolasi data (Row Level Security), hak akses tenant independen, dan sinkronisasi dua arah antara{' '}
+            <strong>{school?.name || 'sekolah Anda'}</strong> dengan Super Admin Pusat.
+          </p>
         </div>
       </div>
 

@@ -974,13 +974,6 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm border border-blue-800/40">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded text-[10px] font-bold uppercase tracking-wider">
-                Bank Soal AI &amp; Jadwal Ujian
-              </span>
-              <span className="text-slate-400 text-xs">•</span>
-              <span className="text-xs text-blue-200 font-mono">NPSN: {school?.npsn || '-'}</span>
-            </div>
             <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <FileText className="w-5 h-5 text-blue-400" />
               <span>Bank Soal &amp; Jadwal Sesi • {school?.name || 'Sekolah'}</span>

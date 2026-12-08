@@ -66,6 +66,21 @@ export const SchoolAdminPortal: React.FC = () => {
   const [proctors, setProctors] = useState<Proctor[]>(() => tenantStore.getProctors(schoolId));
   const [, setExams] = useState<Exam[]>(() => tenantStore.getExams(schoolId));
 
+  // Kosongkan kelas bawaan otomatis satu kali jika sekolah belum memiliki siswa
+  React.useEffect(() => {
+    if (!schoolId) return;
+    const flagKey = `edujian_classes_emptied_v1_${schoolId}`;
+    if (!localStorage.getItem(flagKey)) {
+      localStorage.setItem(flagKey, '1');
+      const existingClasses = tenantStore.getClasses(schoolId);
+      const existingStudents = tenantStore.getStudents(schoolId);
+      if (existingClasses.length > 0 && existingStudents.length === 0) {
+        tenantStore.deleteAllClasses(schoolId);
+        setClasses([]);
+      }
+    }
+  }, [schoolId]);
+
   // Sync state with Superadmin
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(() => new Date().toLocaleTimeString('id-ID') + ' WIB');
@@ -139,7 +154,7 @@ export const SchoolAdminPortal: React.FC = () => {
     <div className="min-h-screen bg-[#f0f2f5] flex flex-col font-sans text-slate-800 antialiased">
       {/* 1. TOP HEADER: APP BAR */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40 h-14 flex items-center justify-between px-3 sm:px-6 shadow-xs">
-        {/* Left: Sidebar toggle + Simulated URL */}
+        {/* Left: Sidebar toggle */}
         <div className="flex items-center gap-3">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -148,29 +163,13 @@ export const SchoolAdminPortal: React.FC = () => {
           >
             <Menu className="w-5 h-5" />
           </button>
-
-          {/* Browser Address */}
-          <div className="hidden md:flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full border border-slate-200 text-xs text-slate-600 font-mono">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>sintesa.edujian.id/sekolah/admin</span>
-          </div>
-
-          {/* School Badge in Header */}
-          <div className="hidden lg:flex items-center gap-2 border-l border-slate-200 pl-3">
-            <div className="w-2 h-2 rounded-full bg-blue-600"></div>
-            <span className="font-bold text-xs text-slate-800">{currentSchool?.name || 'Sekolah Terdaftar'}</span>
-            <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-              NPSN: {currentSchool?.npsn || '-'}
-            </span>
-          </div>
         </div>
 
-        {/* Right: Sync Info, Tickets, Avatar */}
+        {/* Right: Role Label, Tickets, Avatar */}
         <div className="flex items-center gap-2 sm:gap-4">
-          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-            <span>Admin Sekolah</span>
-          </div>
+          <span className="hidden md:inline text-xs font-semibold text-slate-600">
+            Admin Sekolah
+          </span>
 
           {/* Ticket Messages to Superadmin */}
           <div
@@ -223,13 +222,6 @@ export const SchoolAdminPortal: React.FC = () => {
               )}
               <div className="font-black text-[13px] tracking-tight text-slate-900 uppercase leading-snug break-words">
                 {currentSchool?.name || 'ADMIN SEKOLAH'}
-              </div>
-              <div className="text-[10px] font-bold text-blue-600 mt-0.5">
-                NPSN: {currentSchool?.npsn || '-'}
-              </div>
-              <div className="mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                <span>Isolasi Data Terlindungi</span>
               </div>
             </div>
 
@@ -580,15 +572,6 @@ export const SchoolAdminPortal: React.FC = () => {
               {/* Header Banner */}
               <div className="bg-gradient-to-r from-blue-700 via-indigo-800 to-slate-900 rounded-2xl p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span className="px-2.5 py-0.5 bg-white/20 text-white rounded-md text-[10px] font-bold tracking-wider uppercase">
-                      Satuan Pendidikan Terhubung
-                    </span>
-                    <span className="text-white/60 text-xs">•</span>
-                    <span className="text-xs font-mono text-blue-200">NPSN: {currentSchool?.npsn}</span>
-                    <span className="text-white/60 text-xs">•</span>
-                    <span className="text-xs text-emerald-300 font-semibold">Status: Terverifikasi Aktif</span>
-                  </div>
                   <h1 className="text-xl sm:text-2xl font-black tracking-tight">
                     {currentSchool?.name || 'Sekolah Terdaftar'}
                   </h1>
