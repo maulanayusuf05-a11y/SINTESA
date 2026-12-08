@@ -759,17 +759,79 @@ class MultiTenantStore {
     }
   }
 
-  deleteClass(classId: string): void {
+  deleteClass(classId: string): { deletedStudentsCount: number } {
     const list = this.get<ClassRoom[]>('classes', INITIAL_CLASSES);
-    const filtered = list.filter((c) => c.id !== classId);
-    this.set('classes', filtered);
+    const filteredClasses = list.filter((c) => c.id !== classId);
+    this.set('classes', filteredClasses);
+
+    // Hapus seluruh data siswa yang berada di dalam kelas ini
+    const allStudents = this.get<Student[]>('students', INITIAL_STUDENTS);
+    const studentsInClass = allStudents.filter((s) => s.class_id === classId);
+    const remainingStudents = allStudents.filter((s) => s.class_id !== classId);
+    this.set('students', remainingStudents);
+
+    const deletedStudentIds = new Set(studentsInClass.map((s) => s.id));
+    let profileIdsToDelete: string[] = [];
+
+    if (deletedStudentIds.size > 0) {
+      // Hapus sesi ujian terkait siswa di kelas ini
+      const allSessions = this.get<ExamSession[]>('sessions', INITIAL_SESSIONS);
+      this.set(
+        'sessions',
+        allSessions.filter((sess) => !deletedStudentIds.has(sess.student_id))
+      );
+
+      // Hapus profil login siswa yang terkait
+      const linkedUserIds = new Set(
+        studentsInClass.map((s) => s.user_id).filter((uid): uid is string => Boolean(uid))
+      );
+      const studentKeys = new Set(
+        studentsInClass.map((s) => `${s.school_id}:${s.nisn.trim().toLowerCase()}`)
+      );
+      const allProfiles = this.getProfiles();
+      const matchedProfiles = allProfiles.filter(
+        (p) =>
+          p.role === 'student' &&
+          (linkedUserIds.has(p.id) ||
+            (p.school_id &&
+              studentKeys.has(
+                `${p.school_id}:${(p.email || '').split('@')[0].trim().toLowerCase()}`
+              )))
+      );
+      profileIdsToDelete = matchedProfiles.map((p) => p.id);
+      if (profileIdsToDelete.length > 0) {
+        const profileSet = new Set(profileIdsToDelete);
+        this.set(
+          'profiles',
+          allProfiles.filter((p) => !profileSet.has(p.id))
+        );
+      }
+    }
 
     if (isSupabaseConfigured && supabase) {
+      const client = supabase;
+      const dbClassId = toDbUuid(classId);
+      const dbStudentIds = studentsInClass.map((s) => toDbUuid(s.id));
+      const dbProfileIds = profileIdsToDelete.map((id) => toDbUuid(id));
+
       this.runBg(
         'deleteClass',
-        supabase.from('classes').delete().eq('id', toDbUuid(classId))
+        (async () => {
+          // Hapus siswa terlebih dahulu sebelum kelas karena FK students.class_id memakai ON DELETE SET NULL
+          const delStuByClass = await client.from('students').delete().eq('class_id', dbClassId);
+          if (dbStudentIds.length > 0) {
+            await client.from('students').delete().in('id', dbStudentIds);
+          }
+          if (dbProfileIds.length > 0) {
+            await client.from('profiles').delete().in('id', dbProfileIds);
+          }
+          const delCls = await client.from('classes').delete().eq('id', dbClassId);
+          return delCls.error ? delCls : delStuByClass;
+        })()
       );
     }
+
+    return { deletedStudentsCount: studentsInClass.length };
   }
 
   // Students

@@ -238,11 +238,28 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
 
   const handleConfirmDeleteClass = () => {
     if (!classToDelete) return;
-    tenantStore.deleteClass(classToDelete.id);
-    setClasses(tenantStore.getClasses(schoolId));
+    const deletedClassId = classToDelete.id;
     const name = classToDelete.name;
+    const { deletedStudentsCount } = tenantStore.deleteClass(deletedClassId);
+    const updatedClasses = tenantStore.getClasses(schoolId);
+    const updatedStudents = tenantStore.getStudents(schoolId);
+    setClasses(updatedClasses);
+    setStudents(updatedStudents);
+    if (studentClassFilter === deletedClassId) {
+      setStudentClassFilter('all');
+    }
+    if (newStudentClassId === deletedClassId) {
+      setNewStudentClassId(updatedClasses[0]?.id || '');
+    }
+    if (importDefaultClassId === deletedClassId) {
+      setImportDefaultClassId(updatedClasses[0]?.id || '');
+    }
     setClassToDelete(null);
-    showToast(`Rombel "${name}" telah dihapus.`);
+    if (deletedStudentsCount > 0) {
+      showToast(`Rombel "${name}" dan ${deletedStudentsCount} data siswa di dalamnya telah dihapus.`);
+    } else {
+      showToast(`Rombel "${name}" telah dihapus.`);
+    }
   };
 
   // HANDLERS FOR DATA SISWA
@@ -1263,40 +1280,59 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       )}
 
       {/* Modal Konfirmasi Hapus Rombel */}
-      {classToDelete && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100">
-                <AlertTriangle className="w-5 h-5" />
+      {classToDelete && (() => {
+        const classStudentsCount = students.filter((s) => s.class_id === classToDelete.id).length;
+        return (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+              <div className="flex items-center gap-3 text-rose-600">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100 shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    {classStudentsCount > 0 ? 'Hapus Rombel & Seluruh Data Siswa?' : 'Hapus Rombel Kelas?'}
+                  </h3>
+                  <p className="text-xs text-slate-500">Tindakan ini permanen dan tidak dapat dibatalkan.</p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm">Hapus Rombel Kelas?</h3>
-                <p className="text-xs text-slate-500">Tindakan ini tidak dapat dibatalkan.</p>
+              <div className="text-xs text-slate-700 bg-rose-50/70 p-3.5 rounded-xl border border-rose-200 space-y-2">
+                <p>
+                  Anda akan menghapus rombel <strong>{classToDelete.name}</strong> (Tingkat {classToDelete.grade_level} SD).
+                </p>
+                {classStudentsCount > 0 ? (
+                  <p className="text-rose-700 font-semibold leading-relaxed">
+                    Perhatian: Seluruh data siswa yang terdaftar pada kelas ini (sebanyak{' '}
+                    <span className="underline font-bold">{classStudentsCount} siswa</span>) beserta sesi ujian dan akun peserta terkait juga akan ikut terhapus secara permanen.
+                  </p>
+                ) : (
+                  <p className="text-slate-600">
+                    Saat ini belum ada data siswa yang terdaftar pada rombel ini.
+                  </p>
+                )}
               </div>
-            </div>
-            <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
-              Anda akan menghapus rombel <strong>{classToDelete.name}</strong> (Tingkat {classToDelete.grade_level} SD). Siswa yang berada di rombel ini tetap tersimpan namun perlu dialihkan ke rombel lain.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setClassToDelete(null)}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteClass}
-                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
-              >
-                Hapus Rombel
-              </button>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setClassToDelete(null)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteClass}
+                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
+                >
+                  {classStudentsCount > 0
+                    ? `Ya, Hapus Kelas & ${classStudentsCount} Siswa`
+                    : 'Hapus Rombel'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Tambah Siswa */}
       {showAddStudent && (
