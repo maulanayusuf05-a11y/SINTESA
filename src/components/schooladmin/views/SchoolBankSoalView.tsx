@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import mammoth from 'mammoth';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { tkaStore } from '../../../lib/tkaStore';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   QuestionBank,
@@ -167,6 +168,11 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
   const [aiExtraInstructions, setAiExtraInstructions] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiQuotaTick, setAiQuotaTick] = useState(0);
+
+  const aiGenerateStatus = tkaStore.canSchoolUseAi(schoolId, 'generate');
+  const aiImportStatus = tkaStore.canSchoolUseAi(schoolId, 'import');
+  void aiQuotaTick;
 
   // PDF / Word Import Modal State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -525,6 +531,12 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
     e.preventDefault();
     if (!selectedBank || !aiTopic.trim()) return;
 
+    const accessCheck = tkaStore.canSchoolUseAi(schoolId, 'generate');
+    if (!accessCheck.allowed) {
+      setAiError(accessCheck.reason || 'Layanan AI tidak tersedia untuk sekolah Anda.');
+      return;
+    }
+
     const total = aiPgTunggal + aiPgKompleks + aiPgKategori;
     if (total <= 0) {
       setAiError('Pilih minimal 1 jumlah soal untuk dibuat oleh AI.');
@@ -557,6 +569,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
       if (drafts.length === 0) {
         throw new Error('AI tidak menghasilkan butir soal. Coba ubah topik atau instruksi.');
       }
+      tkaStore.recordSchoolAiUsage(schoolId);
+      setAiQuotaTick((n) => n + 1);
       setDraftQuestions(drafts);
       setShowAiModal(false);
       setShowDraftPreviewModal(true);
@@ -613,6 +627,13 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
   const handleParseDocument = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBank) return;
+
+    const accessCheck = tkaStore.canSchoolUseAi(schoolId, 'import');
+    if (!accessCheck.allowed) {
+      setImportError(accessCheck.reason || 'Layanan ekstraksi dokumen AI tidak tersedia untuk sekolah Anda.');
+      return;
+    }
+
     if (!importBase64 && !importText.trim()) {
       setImportError('Unggah file PDF/Word (.docx) atau tempelkan teks soal terlebih dahulu.');
       return;
@@ -643,6 +664,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
       if (drafts.length === 0) {
         throw new Error('Tidak ada butir soal yang terdeteksi dari dokumen tersebut.');
       }
+      tkaStore.recordSchoolAiUsage(schoolId);
+      setAiQuotaTick((n) => n + 1);
       setDraftQuestions(drafts);
       setShowImportModal(false);
       setShowDraftPreviewModal(true);
@@ -1550,6 +1573,22 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               </button>
             </div>
 
+            <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+              <span>Kuota Harian AI Sekolah</span>
+              <span className="font-mono font-bold tabular-nums text-slate-900">
+                {aiGenerateStatus.limit === 0
+                  ? `${aiGenerateStatus.usedToday}x digunakan (Tanpa Batas)`
+                  : `Terpakai ${aiGenerateStatus.usedToday} / ${aiGenerateStatus.limit} hari ini`}
+              </span>
+            </div>
+
+            {!aiGenerateStatus.allowed && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{aiGenerateStatus.reason}</span>
+              </div>
+            )}
+
             {aiError && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1668,8 +1707,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
                 </button>
                 <button
                   type="submit"
-                  disabled={aiLoading}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg font-bold flex items-center gap-1.5"
+                  disabled={aiLoading || !aiGenerateStatus.allowed}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg font-bold flex items-center gap-1.5"
                 >
                   {aiLoading ? (
                     <>
@@ -1709,6 +1748,22 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+              <span>Kuota Harian AI Sekolah</span>
+              <span className="font-mono font-bold tabular-nums text-slate-900">
+                {aiImportStatus.limit === 0
+                  ? `${aiImportStatus.usedToday}x digunakan (Tanpa Batas)`
+                  : `Terpakai ${aiImportStatus.usedToday} / ${aiImportStatus.limit} hari ini`}
+              </span>
+            </div>
+
+            {!aiImportStatus.allowed && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{aiImportStatus.reason}</span>
+              </div>
+            )}
 
             {importError && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-start gap-2">
@@ -1793,7 +1848,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
                 </button>
                 <button
                   type="submit"
-                  disabled={importLoading || (!importBase64 && !importText.trim())}
+                  disabled={importLoading || !aiImportStatus.allowed || (!importBase64 && !importText.trim())}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-bold flex items-center gap-1.5"
                 >
                   {importLoading ? (

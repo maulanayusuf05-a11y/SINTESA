@@ -130,3 +130,24 @@ export interface ExamPeriod {
   notes?: string;
   created_at: string;
 }
+
+export interface AiSchoolOverride {
+  enabled: boolean;
+  customDailyQuota?: number | null;
+}
+
+export interface AiPolicyConfig {
+  globalEnabled: boolean;
+  allowGenerateQuestions: boolean;
+  allowDocumentImport: boolean;
+  dailyQuotaPerSchool: number; // 0 = tanpa batas
+  schoolOverrides: Record<string, AiSchoolOverride>;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface AiSchoolUsageRecord {
+  date: string;
+  count: number;
+  lastUsedAt: string;
+}

@@ -9,6 +9,9 @@ import {
   ExamTypeItem,
   ExamConfiguration,
   ExamPeriod,
+  AiPolicyConfig,
+  AiSchoolOverride,
+  AiSchoolUsageRecord,
 } from '../types/tka';
 
 const INITIAL_PERMISSION_REQUESTS: SchoolPermissionRequest[] = [];
@@ -310,6 +313,201 @@ class TkaStore {
   deleteExamPeriod(id: string): void {
     const all = this.getExamPeriods().filter((p) => p.id !== id);
     this.set('exam_periods', all);
+  }
+
+  // =========================================================================
+  // KONTROL LAYANAN AI & KUOTA HARIAN SEKOLAH
+  // =========================================================================
+  private getTodayDateKey(): string {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  getAiPolicy(): AiPolicyConfig {
+    const def: AiPolicyConfig = {
+      globalEnabled: true,
+      allowGenerateQuestions: true,
+      allowDocumentImport: true,
+      dailyQuotaPerSchool: 20,
+      schoolOverrides: {},
+      updatedAt: new Date().toISOString(),
+    };
+    const stored = this.get<Partial<AiPolicyConfig>>('ai_policy', def);
+    return {
+      ...def,
+      ...stored,
+      schoolOverrides: stored.schoolOverrides || {},
+    };
+  }
+
+  saveAiPolicy(updates: Partial<AiPolicyConfig>): AiPolicyConfig {
+    const current = this.getAiPolicy();
+    const next: AiPolicyConfig = {
+      ...current,
+      ...updates,
+      dailyQuotaPerSchool:
+        typeof updates.dailyQuotaPerSchool === 'number'
+          ? Math.max(0, Math.floor(updates.dailyQuotaPerSchool))
+          : current.dailyQuotaPerSchool,
+      schoolOverrides: updates.schoolOverrides ?? current.schoolOverrides,
+      updatedAt: new Date().toISOString(),
+    };
+    this.set('ai_policy', next);
+    return next;
+  }
+
+  setSchoolAiOverride(schoolId: string, override: Partial<AiSchoolOverride>): AiPolicyConfig {
+    const current = this.getAiPolicy();
+    const prev = current.schoolOverrides[schoolId] || { enabled: true };
+    const nextOverride: AiSchoolOverride = {
+      enabled: override.enabled ?? prev.enabled,
+      customDailyQuota:
+        override.customDailyQuota !== undefined ? override.customDailyQuota : prev.customDailyQuota,
+    };
+    return this.saveAiPolicy({
+      schoolOverrides: {
+        ...current.schoolOverrides,
+        [schoolId]: nextOverride,
+      },
+    });
+  }
+
+  resetSchoolAiOverride(schoolId: string): AiPolicyConfig {
+    const current = this.getAiPolicy();
+    const nextOverrides = { ...current.schoolOverrides };
+    delete nextOverrides[schoolId];
+    return this.saveAiPolicy({ schoolOverrides: nextOverrides });
+  }
+
+  getAllSchoolsAiUsageToday(): Record<string, AiSchoolUsageRecord> {
+    const today = this.getTodayDateKey();
+    const raw = this.get<Record<string, AiSchoolUsageRecord>>('ai_usage_daily', {});
+    const filtered: Record<string, AiSchoolUsageRecord> = {};
+    for (const [sid, rec] of Object.entries(raw)) {
+      if (rec && rec.date === today) {
+        filtered[sid] = rec;
+      }
+    }
+    return filtered;
+  }
+
+  getSchoolAiUsageToday(schoolId: string): number {
+    const today = this.getTodayDateKey();
+    const raw = this.get<Record<string, AiSchoolUsageRecord>>('ai_usage_daily', {});
+    const rec = raw[schoolId];
+    return rec && rec.date === today ? rec.count : 0;
+  }
+
+  recordSchoolAiUsage(schoolId: string): number {
+    const today = this.getTodayDateKey();
+    const raw = this.get<Record<string, AiSchoolUsageRecord>>('ai_usage_daily', {});
+    const cleaned: Record<string, AiSchoolUsageRecord> = {};
+    for (const [sid, rec] of Object.entries(raw)) {
+      if (rec && rec.date === today) {
+        cleaned[sid] = rec;
+      }
+    }
+    const prevCount = cleaned[schoolId]?.count || 0;
+    const nextCount = prevCount + 1;
+    cleaned[schoolId] = {
+      date: today,
+      count: nextCount,
+      lastUsedAt: new Date().toISOString(),
+    };
+    this.set('ai_usage_daily', cleaned);
+    return nextCount;
+  }
+
+  resetSchoolAiUsageToday(schoolId: string): void {
+    const today = this.getTodayDateKey();
+    const raw = this.get<Record<string, AiSchoolUsageRecord>>('ai_usage_daily', {});
+    const cleaned: Record<string, AiSchoolUsageRecord> = {};
+    for (const [sid, rec] of Object.entries(raw)) {
+      if (rec && rec.date === today && sid !== schoolId) {
+        cleaned[sid] = rec;
+      }
+    }
+    this.set('ai_usage_daily', cleaned);
+  }
+
+  canSchoolUseAi(
+    schoolId: string,
+    feature: 'generate' | 'import'
+  ): {
+    allowed: boolean;
+    reason?: string;
+    usedToday: number;
+    limit: number;
+    remaining: number | null;
+  } {
+    const policy = this.getAiPolicy();
+    const override = policy.schoolOverrides[schoolId];
+    const usedToday = this.getSchoolAiUsageToday(schoolId);
+    const limit =
+      override && typeof override.customDailyQuota === 'number'
+        ? Math.max(0, override.customDailyQuota)
+        : policy.dailyQuotaPerSchool;
+    const remaining = limit === 0 ? null : Math.max(0, limit - usedToday);
+
+    if (!policy.globalEnabled) {
+      return {
+        allowed: false,
+        reason: 'Layanan AI dinonaktifkan secara global oleh Superadmin Pusat.',
+        usedToday,
+        limit,
+        remaining,
+      };
+    }
+
+    if (feature === 'generate' && !policy.allowGenerateQuestions) {
+      return {
+        allowed: false,
+        reason: 'Fitur "Buat Soal dengan AI" sedang dinonaktifkan oleh Superadmin Pusat.',
+        usedToday,
+        limit,
+        remaining,
+      };
+    }
+
+    if (feature === 'import' && !policy.allowDocumentImport) {
+      return {
+        allowed: false,
+        reason: 'Fitur "Import PDF / Word dengan AI" sedang dinonaktifkan oleh Superadmin Pusat.',
+        usedToday,
+        limit,
+        remaining,
+      };
+    }
+
+    if (override && override.enabled === false) {
+      return {
+        allowed: false,
+        reason: 'Akses AI untuk sekolah Anda sedang dinonaktifkan oleh Superadmin Pusat.',
+        usedToday,
+        limit,
+        remaining,
+      };
+    }
+
+    if (limit > 0 && usedToday >= limit) {
+      return {
+        allowed: false,
+        reason: `Kuota penggunaan AI harian sekolah (${limit}x/hari) telah habis. Coba lagi besok atau hubungi Superadmin Pusat.`,
+        usedToday,
+        limit,
+        remaining: 0,
+      };
+    }
+
+    return {
+      allowed: true,
+      usedToday,
+      limit,
+      remaining,
+    };
   }
 }
 

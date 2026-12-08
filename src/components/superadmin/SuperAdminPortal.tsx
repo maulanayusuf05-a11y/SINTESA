@@ -12,6 +12,7 @@ import { TkaTiketBantuanView } from './views/TkaTiketBantuanView';
 import { TkaMultiTenantView } from './views/TkaMultiTenantView';
 import { TkaPengaturanAkunView } from './views/TkaPengaturanAkunView';
 import { TkaManajemenUjianView } from './views/TkaManajemenUjianView';
+import { TkaAiPolicyView } from './views/TkaAiPolicyView';
 import { tenantStore } from '../../lib/supabase';
 import { tkaStore } from '../../lib/tkaStore';
 import { SchoolPermissionRequest } from '../../types/tka';
@@ -49,6 +50,7 @@ import {
   Tag,
   Sliders,
   CalendarRange,
+  Sparkles,
 } from 'lucide-react';
 
 export const SuperAdminPortal: React.FC = () => {
@@ -658,6 +660,21 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </button>
 
+              {/* 8B. Kontrol Layanan AI */}
+              <button
+                onClick={() => navigateTo('kontrol_ai')}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
+                  activeMenu === 'kontrol_ai'
+                    ? 'bg-blue-50 text-blue-700 font-bold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="leading-snug break-words">Kontrol Layanan AI</span>
+                </div>
+              </button>
+
               {/* 9. Pengaturan Akun Superadmin */}
               <button
                 onClick={() => navigateTo('pengaturan_akun')}
@@ -735,6 +752,8 @@ export const SuperAdminPortal: React.FC = () => {
           {activeMenu === 'keamanan_multitenant' && (
             <TkaMultiTenantView subTab={activeSubMenu || 'isolation'} />
           )}
+
+          {activeMenu === 'kontrol_ai' && <TkaAiPolicyView />}
 
           {activeMenu === 'pengaturan_akun' && <TkaPengaturanAkunView />}
         </main>
