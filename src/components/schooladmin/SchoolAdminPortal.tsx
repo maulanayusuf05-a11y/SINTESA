@@ -51,8 +51,8 @@ export const SchoolAdminPortal: React.FC = () => {
   // Navigation State
   const [activeMenu, setActiveMenu] = useState<string>('dashboard');
   const [activeSubMenu, setActiveSubMenu] = useState<string>('');
-  const [dataMasterExpanded, setDataMasterExpanded] = useState<boolean>(true);
-  const [dataPesertaExpanded, setDataPesertaExpanded] = useState<boolean>(true);
+  const [dataMasterExpanded, setDataMasterExpanded] = useState<boolean>(false);
+  const [dataPesertaExpanded, setDataPesertaExpanded] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
 
   // DATA DARI SUPERADMIN (DITERIMA OLEH SEKOLAH)
@@ -299,8 +299,9 @@ export const SchoolAdminPortal: React.FC = () => {
                   onClick={() => {
                     if (activeMenu !== 'data_master') {
                       navigateTo('data_master', 'data_sekolah');
+                    } else {
+                      setDataMasterExpanded(!dataMasterExpanded);
                     }
-                    setDataMasterExpanded(!dataMasterExpanded);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
                     activeMenu === 'data_master' || activeMenu === 'profil_sekolah'
@@ -369,8 +370,9 @@ export const SchoolAdminPortal: React.FC = () => {
                   onClick={() => {
                     if (activeMenu !== 'data_peserta') {
                       navigateTo('data_peserta', 'peserta_ujian');
+                    } else {
+                      setDataPesertaExpanded(!dataPesertaExpanded);
                     }
-                    setDataPesertaExpanded(!dataPesertaExpanded);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
                     activeMenu === 'data_peserta' || activeMenu === 'peserta_didik'
