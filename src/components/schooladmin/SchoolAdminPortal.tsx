@@ -8,7 +8,6 @@ import { ClassRoom, Student, Proctor, Exam } from '../../types/database';
 import { SchoolDataMasterView } from './views/SchoolDataMasterView';
 import { SchoolDataPesertaView } from './views/SchoolDataPesertaView';
 import { SchoolRekapLaporanView } from './views/SchoolRekapLaporanView';
-import { SchoolBlankSpotView } from './views/SchoolBlankSpotView';
 import { SchoolAdministrasiTesView } from './views/SchoolAdministrasiTesView';
 import {
   Menu,
@@ -21,7 +20,6 @@ import {
   FolderOpen,
   Users,
   BarChart2,
-  WifiOff,
   MonitorCheck,
   RefreshCw,
   Ticket,
@@ -502,21 +500,6 @@ export const SchoolAdminPortal: React.FC = () => {
                 </div>
               </button>
 
-              {/* 7. Koneksi Jaringan & Blank Spot */}
-              <button
-                onClick={() => navigateTo('jaringan_blankspot')}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                  activeMenu === 'jaringan_blankspot'
-                    ? 'bg-blue-50 text-blue-700 font-bold'
-                    : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span className="leading-snug break-words">Koneksi & Pengajuan 3T</span>
-                </div>
-              </button>
-
               {/* SECTION 3: PELAPORAN & DUKUNGAN */}
               <div className="px-3 pt-4 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                 PELAPORAN & DUKUNGAN
@@ -922,16 +905,7 @@ export const SchoolAdminPortal: React.FC = () => {
             />
           )}
 
-          {/* 7. KONEKSI JARINGAN & BLANK SPOT */}
-          {activeMenu === 'jaringan_blankspot' && (
-            <SchoolBlankSpotView
-              key={`${activeMenu}-${activeSubMenu}`}
-              schoolId={schoolId}
-              subTab={activeSubMenu || 'status'}
-            />
-          )}
-
-          {/* 8. HASIL UJIAN & BERITA ACARA (BAP) */}
+          {/* 7. HASIL UJIAN & BERITA ACARA (BAP) */}
           {activeMenu === 'hasil_laporan' && (
             <SchoolRekapLaporanView
               key={`${activeMenu}-${activeSubMenu}`}
