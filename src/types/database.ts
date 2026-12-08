@@ -9,7 +9,13 @@ export type SchoolStatus = 'active' | 'suspended' | 'pending';
 export type SchoolType = 'negeri' | 'swasta';
 
 export type ExamStatus = 'draft' | 'scheduled' | 'ongoing' | 'completed' | 'archived';
-export type QuestionType = 'multiple_choice' | 'true_false' | 'short_answer';
+export type QuestionType =
+  | 'pg_tunggal'
+  | 'pg_kompleks'
+  | 'pg_kategori'
+  | 'multiple_choice'
+  | 'true_false'
+  | 'short_answer';
 export type StudentExamStatus = 'not_started' | 'in_progress' | 'submitted' | 'graded';
 
 // 1. schools
@@ -142,6 +148,12 @@ export interface QuestionBank {
 }
 
 // 11. questions (Daftar Butir Soal)
+export interface CategoryStatement {
+  id: string;
+  text: string;
+  correct_category: string;
+}
+
 export interface Question {
   id: string;
   bank_id: string;
@@ -152,14 +164,19 @@ export interface Question {
   image_url?: string;
   score_weight: number; // Bobot nilai (default 1)
   explanation?: string;
+  options?: QuestionOption[]; // Opsi pilihan (untuk pg_tunggal / pg_kompleks)
+  category_labels?: string[]; // Label kolom kategori (misal ['Benar', 'Salah'])
+  category_statements?: CategoryStatement[]; // Daftar pernyataan (untuk pg_kategori)
+  complex_scoring?: 'all_or_nothing' | 'partial'; // Skema skor pg_kompleks
   created_at: string;
+  updated_at?: string;
 }
 
-// 12. question_options (Opsi Pilihan Ganda A, B, C, D)
+// 12. question_options (Opsi Pilihan Ganda A, B, C, D, E...)
 export interface QuestionOption {
   id: string;
   question_id: string;
-  option_key: 'A' | 'B' | 'C' | 'D';
+  option_key: string;
   option_text: string;
   is_correct: boolean; // Dibatasi oleh RLS agar tidak bisa dibaca oleh siswa!
 }
@@ -246,6 +263,8 @@ export interface ExamSession {
   student_nisn?: string;
   class_name?: string;
   score?: number;
+  answered_count?: number;
+  total_questions?: number;
 }
 
 // 19. student_answers (Lembar Jawaban Siswa)
@@ -255,6 +274,10 @@ export interface StudentAnswer {
   question_id: string;
   selected_option_id?: string;
   answer_text?: string;
+  answer_payload?: {
+    selected_keys?: string[];
+    category_answers?: Record<string, string>;
+  };
   is_flagged: boolean; // Ragu-ragu
   updated_at: string;
 }

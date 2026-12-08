@@ -166,22 +166,30 @@ CREATE TABLE IF NOT EXISTS public.questions (
     bank_id UUID NOT NULL REFERENCES public.question_banks(id) ON DELETE CASCADE,
     school_id UUID NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
     question_number INT NOT NULL,
-    type VARCHAR(30) DEFAULT 'multiple_choice' CHECK (type IN ('multiple_choice', 'true_false', 'short_answer')),
+    type VARCHAR(30) DEFAULT 'pg_tunggal' CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'multiple_choice', 'true_false', 'short_answer')),
     prompt TEXT NOT NULL,
     image_url TEXT,
     score_weight NUMERIC(5,2) DEFAULT 1.0 NOT NULL,
     explanation TEXT,
+    metadata JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
--- 12. TABEL: question_options (Pilihan Jawaban A, B, C, D)
+ALTER TABLE public.questions DROP CONSTRAINT IF EXISTS questions_type_check;
+ALTER TABLE public.questions ADD CONSTRAINT questions_type_check CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'multiple_choice', 'true_false', 'short_answer'));
+ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+
+-- 12. TABEL: question_options (Pilihan Jawaban A, B, C, D, E...)
 CREATE TABLE IF NOT EXISTS public.question_options (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     question_id UUID NOT NULL REFERENCES public.questions(id) ON DELETE CASCADE,
-    option_key VARCHAR(5) CHECK (option_key IN ('A', 'B', 'C', 'D')) NOT NULL,
+    option_key VARCHAR(10) NOT NULL,
     option_text TEXT NOT NULL,
     is_correct BOOLEAN DEFAULT FALSE NOT NULL
 );
+
+ALTER TABLE public.question_options DROP CONSTRAINT IF EXISTS question_options_option_key_check;
+ALTER TABLE public.question_options ALTER COLUMN option_key TYPE VARCHAR(10);
 
 -- 13. TABEL: exams (Paket Ujian)
 CREATE TABLE IF NOT EXISTS public.exams (
@@ -258,20 +266,30 @@ CREATE TABLE IF NOT EXISTS public.exam_sessions (
     remaining_seconds INT NOT NULL,
     ip_address VARCHAR(50),
     browser_info TEXT,
+    answered_count INT DEFAULT 0,
+    total_questions INT DEFAULT 0,
+    score NUMERIC(5,2),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
+
+ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS answered_count INT DEFAULT 0;
+ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS total_questions INT DEFAULT 0;
+ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS score NUMERIC(5,2);
 
 -- 19. TABEL: student_answers (Lembar Jawaban Siswa)
 CREATE TABLE IF NOT EXISTS public.student_answers (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     session_id UUID NOT NULL REFERENCES public.exam_sessions(id) ON DELETE CASCADE,
     question_id UUID NOT NULL REFERENCES public.questions(id) ON DELETE CASCADE,
-    selected_option_id UUID REFERENCES public.question_options(id),
+    selected_option_id UUID REFERENCES public.question_options(id) ON DELETE SET NULL,
     answer_text TEXT,
+    answer_payload JSONB DEFAULT '{}'::jsonb,
     is_flagged BOOLEAN DEFAULT FALSE NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     CONSTRAINT unique_session_question UNIQUE (session_id, question_id)
 );
+
+ALTER TABLE public.student_answers ADD COLUMN IF NOT EXISTS answer_payload JSONB DEFAULT '{}'::jsonb;
 
 -- 20. TABEL: exam_results (Rekapitulasi Nilai Ujian)
 CREATE TABLE IF NOT EXISTS public.exam_results (

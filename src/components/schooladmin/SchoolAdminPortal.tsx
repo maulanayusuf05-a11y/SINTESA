@@ -9,6 +9,7 @@ import { SchoolDataMasterView } from './views/SchoolDataMasterView';
 import { SchoolDataPesertaView } from './views/SchoolDataPesertaView';
 import { SchoolRekapLaporanView } from './views/SchoolRekapLaporanView';
 import { SchoolAdministrasiTesView } from './views/SchoolAdministrasiTesView';
+import { SchoolBankSoalView } from './views/SchoolBankSoalView';
 import {
   Menu,
   ChevronDown,
@@ -889,11 +890,7 @@ export const SchoolAdminPortal: React.FC = () => {
 
           {/* 5. BANK SOAL & PENJADWALAN */}
           {activeMenu === 'bank_soal_jadwal' && (
-            <SchoolDataMasterView
-              key={`${activeMenu}-${activeSubMenu}`}
-              schoolId={schoolId}
-              subTab="banks"
-            />
+            <SchoolBankSoalView key={`${activeMenu}-${activeSubMenu}`} schoolId={schoolId} />
           )}
 
           {/* 6. PELAKSANAAN & PENGAWASAN UJIAN */}

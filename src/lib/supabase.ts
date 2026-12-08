@@ -14,9 +14,13 @@ import {
   Proctor,
   Subject,
   QuestionBank,
+  Question,
+  QuestionOption,
+  QuestionType,
   Exam,
   ExamToken,
   ExamSession,
+  StudentAnswer,
   AuditLog,
   SchoolStatus,
 } from '../types/database';
@@ -156,11 +160,15 @@ const INITIAL_SUBJECTS: Subject[] = [];
 
 const INITIAL_BANKS: QuestionBank[] = [];
 
+const INITIAL_QUESTIONS: Question[] = [];
+
 const INITIAL_EXAMS: Exam[] = [];
 
 const INITIAL_TOKENS: ExamToken[] = [];
 
 const INITIAL_SESSIONS: ExamSession[] = [];
+
+const INITIAL_ANSWERS: StudentAnswer[] = [];
 
 const INITIAL_LOGS: AuditLog[] = [];
 
@@ -306,9 +314,12 @@ class MultiTenantStore {
         proctorsRes,
         subjectsRes,
         banksRes,
+        questionsRes,
+        optionsRes,
         examsRes,
         tokensRes,
         sessionsRes,
+        answersRes,
         logsRes,
       ] = await Promise.all([
         supabase.from('schools').select('*').order('created_at', { ascending: true }),
@@ -318,9 +329,12 @@ class MultiTenantStore {
         supabase.from('proctors').select('*').order('created_at', { ascending: true }),
         supabase.from('subjects').select('*').order('created_at', { ascending: true }),
         supabase.from('question_banks').select('*').order('created_at', { ascending: true }),
+        supabase.from('questions').select('*').order('question_number', { ascending: true }),
+        supabase.from('question_options').select('*').order('option_key', { ascending: true }),
         supabase.from('exams').select('*').order('created_at', { ascending: true }),
         supabase.from('exam_tokens').select('*').order('created_at', { ascending: true }),
         supabase.from('exam_sessions').select('*').order('created_at', { ascending: true }),
+        supabase.from('student_answers').select('*').order('updated_at', { ascending: true }),
         supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
       ]);
 
@@ -459,6 +473,45 @@ class MultiTenantStore {
         this.set('question_banks', mappedBanks);
       }
 
+      if (!questionsRes.error && Array.isArray(questionsRes.data)) {
+        const rawOptions: any[] = !optionsRes.error && Array.isArray(optionsRes.data) ? optionsRes.data : [];
+        const optionsByQuestion = new Map<string, QuestionOption[]>();
+        rawOptions.forEach((opt: any) => {
+          const qid = fromDbUuid(opt.question_id);
+          const arr = optionsByQuestion.get(qid) || [];
+          arr.push({
+            id: fromDbUuid(opt.id),
+            question_id: qid,
+            option_key: opt.option_key,
+            option_text: opt.option_text,
+            is_correct: Boolean(opt.is_correct),
+          });
+          optionsByQuestion.set(qid, arr);
+        });
+
+        const mappedQuestions: Question[] = questionsRes.data.map((r: any) => {
+          const qid = fromDbUuid(r.id);
+          const meta = r.metadata && typeof r.metadata === 'object' ? r.metadata : {};
+          return {
+            id: qid,
+            bank_id: fromDbUuid(r.bank_id),
+            school_id: fromDbUuid(r.school_id),
+            question_number: r.question_number || 1,
+            type: (r.type as QuestionType) || 'pg_tunggal',
+            prompt: r.prompt,
+            image_url: r.image_url || undefined,
+            score_weight: Number(r.score_weight) || 1,
+            explanation: r.explanation || undefined,
+            options: optionsByQuestion.get(qid) || [],
+            category_labels: Array.isArray(meta.category_labels) ? meta.category_labels : undefined,
+            category_statements: Array.isArray(meta.category_statements) ? meta.category_statements : undefined,
+            complex_scoring: meta.complex_scoring || undefined,
+            created_at: r.created_at,
+          };
+        });
+        this.set('questions', mappedQuestions);
+      }
+
       let syncedExams = this.get<Exam[]>('exams', INITIAL_EXAMS);
       if (!examsRes.error && Array.isArray(examsRes.data)) {
         syncedExams = examsRes.data.map((r: any) => ({
@@ -511,10 +564,27 @@ class MultiTenantStore {
             remaining_seconds: r.remaining_seconds,
             ip_address: r.ip_address || undefined,
             browser_info: r.browser_info || undefined,
+            answered_count: typeof r.answered_count === 'number' ? r.answered_count : undefined,
+            total_questions: typeof r.total_questions === 'number' ? r.total_questions : undefined,
+            score: typeof r.score === 'number' ? Number(r.score) : undefined,
             created_at: r.created_at,
           };
         });
         this.set('sessions', mappedSessions);
+      }
+
+      if (!answersRes.error && Array.isArray(answersRes.data)) {
+        const mappedAnswers: StudentAnswer[] = answersRes.data.map((r: any) => ({
+          id: fromDbUuid(r.id),
+          session_id: fromDbUuid(r.session_id),
+          question_id: fromDbUuid(r.question_id),
+          selected_option_id: r.selected_option_id ? fromDbUuid(r.selected_option_id) : undefined,
+          answer_text: r.answer_text || undefined,
+          answer_payload: r.answer_payload && typeof r.answer_payload === 'object' ? r.answer_payload : undefined,
+          is_flagged: Boolean(r.is_flagged),
+          updated_at: r.updated_at,
+        }));
+        this.set('student_answers', mappedAnswers);
       }
 
       if (!logsRes.error && Array.isArray(logsRes.data)) {
@@ -945,28 +1015,234 @@ class MultiTenantStore {
   }
 
   addQuestionBank(qb: QuestionBank): void {
+    this.saveQuestionBank(qb);
+  }
+
+  saveQuestionBank(qb: QuestionBank): void {
     const list = this.get<QuestionBank[]>('question_banks', INITIAL_BANKS);
-    list.push(qb);
+    const idx = list.findIndex((b) => b.id === qb.id);
+    const saved = { ...qb, updated_at: new Date().toISOString() };
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...saved };
+    } else {
+      list.push(saved);
+    }
     this.set('question_banks', list);
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(
-        'addQuestionBank',
+        'saveQuestionBank',
         supabase.from('question_banks').upsert(
           {
-            id: toDbUuid(qb.id),
-            school_id: toDbUuid(qb.school_id),
-            subject_id: toDbUuid(qb.subject_id),
-            title: qb.title,
-            grade_level: qb.grade_level,
-            description: qb.description || null,
-            created_by: qb.created_by ? toDbUuid(qb.created_by) : null,
-            total_questions: qb.total_questions,
-            created_at: qb.created_at,
-            updated_at: qb.updated_at,
+            id: toDbUuid(saved.id),
+            school_id: toDbUuid(saved.school_id),
+            subject_id: toDbUuid(saved.subject_id),
+            title: saved.title,
+            grade_level: saved.grade_level,
+            description: saved.description || null,
+            created_by: saved.created_by && isUuid(saved.created_by) ? toDbUuid(saved.created_by) : null,
+            total_questions: saved.total_questions,
+            created_at: saved.created_at,
+            updated_at: saved.updated_at,
           },
           { onConflict: 'id' }
         )
+      );
+    }
+  }
+
+  deleteQuestionBank(bankId: string): void {
+    const list = this.get<QuestionBank[]>('question_banks', INITIAL_BANKS);
+    this.set('question_banks', list.filter((b) => b.id !== bankId));
+
+    const allQuestions = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    this.set('questions', allQuestions.filter((q) => q.bank_id !== bankId));
+
+    if (isSupabaseConfigured && supabase) {
+      this.runBg(
+        'deleteQuestionBank',
+        supabase.from('question_banks').delete().eq('id', toDbUuid(bankId))
+      );
+    }
+  }
+
+  private syncBankQuestionCount(bankId: string): void {
+    const allQuestions = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    const count = allQuestions.filter((q) => q.bank_id === bankId).length;
+    const banks = this.get<QuestionBank[]>('question_banks', INITIAL_BANKS);
+    const idx = banks.findIndex((b) => b.id === bankId);
+    if (idx >= 0) {
+      const updated = { ...banks[idx], total_questions: count, updated_at: new Date().toISOString() };
+      banks[idx] = updated;
+      this.set('question_banks', banks);
+      if (isSupabaseConfigured && supabase) {
+        this.runBg(
+          'updateBankCount',
+          supabase
+            .from('question_banks')
+            .update({ total_questions: count, updated_at: updated.updated_at })
+            .eq('id', toDbUuid(bankId))
+        );
+      }
+    }
+  }
+
+  // Questions (Butir Soal: PG Tunggal, PG Kompleks, PG Kategori)
+  getQuestions(bankId?: string | null, schoolId?: string | null): Question[] {
+    let all = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    if (schoolId) {
+      all = all.filter((q) => q.school_id === schoolId);
+    }
+    if (bankId) {
+      all = all.filter((q) => q.bank_id === bankId);
+    }
+    return [...all].sort((a, b) => (a.question_number || 0) - (b.question_number || 0));
+  }
+
+  saveQuestion(question: Question): void {
+    const list = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    const idx = list.findIndex((q) => q.id === question.id);
+    const saved: Question = {
+      ...question,
+      updated_at: new Date().toISOString(),
+    };
+    if (idx >= 0) {
+      list[idx] = saved;
+    } else {
+      list.push(saved);
+    }
+    this.set('questions', list);
+    this.syncBankQuestionCount(saved.bank_id);
+
+    if (isSupabaseConfigured && supabase) {
+      const client = supabase;
+      const dbQuestionId = toDbUuid(saved.id);
+      const metadata = {
+        category_labels: saved.category_labels || null,
+        category_statements: saved.category_statements || null,
+        complex_scoring: saved.complex_scoring || null,
+      };
+      this.runBg(
+        'saveQuestion',
+        (async () => {
+          const qRes = await client.from('questions').upsert(
+            {
+              id: dbQuestionId,
+              bank_id: toDbUuid(saved.bank_id),
+              school_id: toDbUuid(saved.school_id),
+              question_number: saved.question_number,
+              type: saved.type,
+              prompt: saved.prompt,
+              image_url: saved.image_url || null,
+              score_weight: saved.score_weight ?? 1,
+              explanation: saved.explanation || null,
+              metadata,
+              created_at: saved.created_at,
+            },
+            { onConflict: 'id' }
+          );
+          if (qRes.error) return qRes;
+
+          await client.from('question_options').delete().eq('question_id', dbQuestionId);
+          if (saved.options && saved.options.length > 0) {
+            return client.from('question_options').insert(
+              saved.options.map((opt) => ({
+                id: toDbUuid(opt.id),
+                question_id: dbQuestionId,
+                option_key: opt.option_key,
+                option_text: opt.option_text,
+                is_correct: Boolean(opt.is_correct),
+              }))
+            );
+          }
+          return qRes;
+        })()
+      );
+    }
+  }
+
+  saveQuestionsBatch(bankId: string, newQuestions: Question[]): void {
+    const list = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    const byId = new Map<string, Question>(list.map((q) => [q.id, q]));
+    const now = new Date().toISOString();
+
+    newQuestions.forEach((q) => {
+      byId.set(q.id, { ...q, updated_at: now });
+    });
+
+    const merged = Array.from(byId.values());
+    this.set('questions', merged);
+    this.syncBankQuestionCount(bankId);
+
+    if (isSupabaseConfigured && supabase && newQuestions.length > 0) {
+      const client = supabase;
+      this.runBg(
+        'saveQuestionsBatch',
+        (async () => {
+          const qRows = newQuestions.map((saved) => ({
+            id: toDbUuid(saved.id),
+            bank_id: toDbUuid(saved.bank_id),
+            school_id: toDbUuid(saved.school_id),
+            question_number: saved.question_number,
+            type: saved.type,
+            prompt: saved.prompt,
+            image_url: saved.image_url || null,
+            score_weight: saved.score_weight ?? 1,
+            explanation: saved.explanation || null,
+            metadata: {
+              category_labels: saved.category_labels || null,
+              category_statements: saved.category_statements || null,
+              complex_scoring: saved.complex_scoring || null,
+            },
+            created_at: saved.created_at,
+          }));
+          const qRes = await client.from('questions').upsert(qRows, { onConflict: 'id' });
+          if (qRes.error) return qRes;
+
+          const optRows: any[] = [];
+          const qIds = newQuestions.map((q) => toDbUuid(q.id));
+          await client.from('question_options').delete().in('question_id', qIds);
+          newQuestions.forEach((saved) => {
+            (saved.options || []).forEach((opt) => {
+              optRows.push({
+                id: toDbUuid(opt.id),
+                question_id: toDbUuid(saved.id),
+                option_key: opt.option_key,
+                option_text: opt.option_text,
+                is_correct: Boolean(opt.is_correct),
+              });
+            });
+          });
+          if (optRows.length > 0) {
+            return client.from('question_options').insert(optRows);
+          }
+          return qRes;
+        })()
+      );
+    }
+  }
+
+  deleteQuestion(questionId: string): void {
+    const list = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    const target = list.find((q) => q.id === questionId);
+    const filtered = list.filter((q) => q.id !== questionId);
+
+    if (target) {
+      // Rapikan penomoran soal dalam bank yang sama
+      let num = 1;
+      const renumbered = filtered.map((q) =>
+        q.bank_id === target.bank_id ? { ...q, question_number: num++ } : q
+      );
+      this.set('questions', renumbered);
+      this.syncBankQuestionCount(target.bank_id);
+    } else {
+      this.set('questions', filtered);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      this.runBg(
+        'deleteQuestion',
+        supabase.from('questions').delete().eq('id', toDbUuid(questionId))
       );
     }
   }
@@ -979,13 +1255,22 @@ class MultiTenantStore {
   }
 
   addExam(exam: Exam): void {
+    this.saveExam(exam);
+  }
+
+  saveExam(exam: Exam): void {
     const list = this.get<Exam[]>('exams', INITIAL_EXAMS);
-    list.push(exam);
+    const idx = list.findIndex((e) => e.id === exam.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...exam };
+    } else {
+      list.push(exam);
+    }
     this.set('exams', list);
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(
-        'addExam',
+        'saveExam',
         supabase.from('exams').upsert(
           {
             id: toDbUuid(exam.id),
@@ -999,11 +1284,23 @@ class MultiTenantStore {
             status: exam.status,
             randomize_questions: exam.randomize_questions,
             randomize_options: exam.randomize_options,
-            created_by: exam.created_by ? toDbUuid(exam.created_by) : null,
+            created_by: exam.created_by && isUuid(exam.created_by) ? toDbUuid(exam.created_by) : null,
             created_at: exam.created_at,
           },
           { onConflict: 'id' }
         )
+      );
+    }
+  }
+
+  deleteExam(examId: string): void {
+    const list = this.get<Exam[]>('exams', INITIAL_EXAMS);
+    this.set('exams', list.filter((e) => e.id !== examId));
+
+    if (isSupabaseConfigured && supabase) {
+      this.runBg(
+        'deleteExam',
+        supabase.from('exams').delete().eq('id', toDbUuid(examId))
       );
     }
   }
@@ -1016,13 +1313,22 @@ class MultiTenantStore {
   }
 
   addToken(token: ExamToken): void {
+    this.saveToken(token);
+  }
+
+  saveToken(token: ExamToken): void {
     const list = this.get<ExamToken[]>('tokens', INITIAL_TOKENS);
-    list.push(token);
+    const idx = list.findIndex((t) => t.id === token.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...token };
+    } else {
+      list.push(token);
+    }
     this.set('tokens', list);
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(
-        'addToken',
+        'saveToken',
         supabase.from('exam_tokens').upsert(
           {
             id: toDbUuid(token.id),
@@ -1030,7 +1336,7 @@ class MultiTenantStore {
             exam_id: toDbUuid(token.exam_id),
             token_code: token.token_code,
             valid_until: token.valid_until,
-            created_by: token.created_by ? toDbUuid(token.created_by) : null,
+            created_by: token.created_by && isUuid(token.created_by) ? toDbUuid(token.created_by) : null,
             is_active: token.is_active,
           },
           { onConflict: 'id' }
@@ -1072,9 +1378,55 @@ class MultiTenantStore {
             remaining_seconds: session.remaining_seconds,
             ip_address: session.ip_address || null,
             browser_info: session.browser_info || null,
+            answered_count: session.answered_count ?? 0,
+            total_questions: session.total_questions ?? 0,
+            score: session.score ?? null,
             created_at: session.created_at,
           },
           { onConflict: 'id' }
+        )
+      );
+    }
+  }
+
+  // Student Answers
+  getStudentAnswers(sessionId?: string | null): StudentAnswer[] {
+    const all = this.get<StudentAnswer[]>('student_answers', INITIAL_ANSWERS);
+    if (!sessionId) return all;
+    return all.filter((a) => a.session_id === sessionId);
+  }
+
+  saveStudentAnswer(answer: StudentAnswer): void {
+    const list = this.get<StudentAnswer[]>('student_answers', INITIAL_ANSWERS);
+    const idx = list.findIndex(
+      (a) => a.id === answer.id || (a.session_id === answer.session_id && a.question_id === answer.question_id)
+    );
+    const saved: StudentAnswer = {
+      ...answer,
+      updated_at: new Date().toISOString(),
+    };
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...saved };
+    } else {
+      list.push(saved);
+    }
+    this.set('student_answers', list);
+
+    if (isSupabaseConfigured && supabase) {
+      this.runBg(
+        'saveStudentAnswer',
+        supabase.from('student_answers').upsert(
+          {
+            id: toDbUuid(saved.id),
+            session_id: toDbUuid(saved.session_id),
+            question_id: toDbUuid(saved.question_id),
+            selected_option_id: saved.selected_option_id ? toDbUuid(saved.selected_option_id) : null,
+            answer_text: saved.answer_text || null,
+            answer_payload: saved.answer_payload || {},
+            is_flagged: Boolean(saved.is_flagged),
+            updated_at: saved.updated_at,
+          },
+          { onConflict: 'session_id,question_id' }
         )
       );
     }
