@@ -1,8 +1,41 @@
 import React, { useState } from 'react';
 import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
 import { useAuth } from '../../../contexts/AuthContext';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.min.mjs',
+  import.meta.url
+).toString();
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  auto: 'Otomatis (Auto Fallback)',
+  gemini: 'Google Gemini',
+  openai: 'ChatGPT (OpenAI)',
+  workers_ai: 'Cloudflare Workers AI',
+};
+
+async function extractTextFromPdf(arrayBuffer: ArrayBuffer): Promise<string> {
+  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+  const pdfDoc = await loadingTask.promise;
+  const maxPages = Math.min(pdfDoc.numPages, 40);
+  const chunks: string[] = [];
+  for (let i = 1; i <= maxPages; i++) {
+    const page = await pdfDoc.getPage(i);
+    const content = await page.getTextContent();
+    const pageText = (content.items as any[])
+      .map((item) => (typeof item?.str === 'string' ? item.str : ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (pageText) {
+      chunks.push(`--- Halaman ${i} ---\n${pageText}`);
+    }
+  }
+  return chunks.join('\n\n').trim();
+}
 import {
   QuestionBank,
   Question,
@@ -170,6 +203,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiQuotaTick, setAiQuotaTick] = useState(0);
 
+  const aiPolicy = tkaStore.getAiPolicy();
   const aiGenerateStatus = tkaStore.canSchoolUseAi(schoolId, 'generate');
   const aiImportStatus = tkaStore.canSchoolUseAi(schoolId, 'import');
   void aiQuotaTick;
@@ -180,6 +214,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
   const [importFileType, setImportFileType] = useState<'pdf' | 'docx' | 'text' | null>(null);
   const [importBase64, setImportBase64] = useState('');
   const [importText, setImportText] = useState('');
+  const [importPdfReading, setImportPdfReading] = useState(false);
   const [importCategoryPreset, setImportCategoryPreset] = useState('Benar|Salah');
   const [importNotes, setImportNotes] = useState('');
   const [importLoading, setImportLoading] = useState(false);
@@ -187,6 +222,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
 
   // Draft Preview Modal (after AI Generate or PDF/Word Import)
   const [draftQuestions, setDraftQuestions] = useState<DraftQuestionItem[]>([]);
+  const [draftEngineInfo, setDraftEngineInfo] = useState<string>('');
   const [showDraftPreviewModal, setShowDraftPreviewModal] = useState(false);
 
   // Exam / Schedule Modal State
@@ -546,6 +582,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
     setAiLoading(true);
     setAiError(null);
     try {
+      const currentPolicy = tkaStore.getAiPolicy();
       const resp = await fetch('/api/ai/generate-questions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -559,6 +596,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
           pgKategoriCount: aiPgKategori,
           categoryLabels: aiCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
           extraInstructions: aiExtraInstructions.trim() || undefined,
+          provider: currentPolicy.preferredProvider,
+          autoFallback: currentPolicy.autoFallback,
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -571,6 +610,13 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
       }
       tkaStore.recordSchoolAiUsage(schoolId);
       setAiQuotaTick((n) => n + 1);
+      setDraftEngineInfo(
+        data?.providerUsed
+          ? `${PROVIDER_DISPLAY_NAMES[data.providerUsed] || data.providerUsed}${
+              data?.modelUsed ? ` (${data.modelUsed})` : ''
+            }`
+          : ''
+      );
       setDraftQuestions(drafts);
       setShowAiModal(false);
       setShowDraftPreviewModal(true);
@@ -594,15 +640,31 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
         setImportError('Ukuran file PDF maksimal 15 MB.');
         return;
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = String(reader.result || '');
-        const base64 = result.includes(',') ? result.split(',')[1] : result;
-        setImportFileType('pdf');
-        setImportBase64(base64);
-        setImportText('');
-      };
-      reader.readAsDataURL(file);
+      setImportFileType('pdf');
+      setImportPdfReading(true);
+      setImportText('');
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        setImportBase64(btoa(binary));
+
+        try {
+          const pdfText = await extractTextFromPdf(arrayBuffer.slice(0));
+          setImportText(pdfText);
+        } catch {
+          // Scan/gambar PDF atau tidak memiliki teks terbaca: tetap gunakan base64 untuk Gemini
+          setImportText('');
+        }
+      } catch {
+        setImportError('Gagal membaca file PDF.');
+      } finally {
+        setImportPdfReading(false);
+      }
     } else if (ext === 'docx') {
       try {
         const arrayBuffer = await file.arrayBuffer();
@@ -642,6 +704,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
     setImportLoading(true);
     setImportError(null);
     try {
+      const currentPolicy = tkaStore.getAiPolicy();
       const resp = await fetch('/api/ai/parse-document', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -654,6 +717,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
           gradeLevel: selectedBank.grade_level,
           defaultCategoryLabels: importCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
           extraInstructions: importNotes.trim() || undefined,
+          provider: currentPolicy.preferredProvider,
+          autoFallback: currentPolicy.autoFallback,
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -666,6 +731,13 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
       }
       tkaStore.recordSchoolAiUsage(schoolId);
       setAiQuotaTick((n) => n + 1);
+      setDraftEngineInfo(
+        data?.providerUsed
+          ? `${PROVIDER_DISPLAY_NAMES[data.providerUsed] || data.providerUsed}${
+              data?.modelUsed ? ` (${data.modelUsed})` : ''
+            }`
+          : ''
+      );
       setDraftQuestions(drafts);
       setShowImportModal(false);
       setShowDraftPreviewModal(true);
@@ -1573,12 +1645,14 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
-              <span>Kuota Harian AI Sekolah</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+              <span>
+                Mesin Pusat: <strong className="text-slate-900">{PROVIDER_DISPLAY_NAMES[aiPolicy.preferredProvider] || 'Otomatis'}</strong>
+              </span>
               <span className="font-mono font-bold tabular-nums text-slate-900">
                 {aiGenerateStatus.limit === 0
-                  ? `${aiGenerateStatus.usedToday}x digunakan (Tanpa Batas)`
-                  : `Terpakai ${aiGenerateStatus.usedToday} / ${aiGenerateStatus.limit} hari ini`}
+                  ? `Terpakai ${aiGenerateStatus.usedToday}x (Tanpa Batas)`
+                  : `Kuota: ${aiGenerateStatus.usedToday} / ${aiGenerateStatus.limit} hari ini`}
               </span>
             </div>
 
@@ -1749,12 +1823,14 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
-              <span>Kuota Harian AI Sekolah</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+              <span>
+                Mesin Pusat: <strong className="text-slate-900">{PROVIDER_DISPLAY_NAMES[aiPolicy.preferredProvider] || 'Otomatis'}</strong>
+              </span>
               <span className="font-mono font-bold tabular-nums text-slate-900">
                 {aiImportStatus.limit === 0
-                  ? `${aiImportStatus.usedToday}x digunakan (Tanpa Batas)`
-                  : `Terpakai ${aiImportStatus.usedToday} / ${aiImportStatus.limit} hari ini`}
+                  ? `Terpakai ${aiImportStatus.usedToday}x (Tanpa Batas)`
+                  : `Kuota: ${aiImportStatus.usedToday} / ${aiImportStatus.limit} hari ini`}
               </span>
             </div>
 
@@ -1776,7 +1852,11 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               <label className="block border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 rounded-xl p-5 text-center cursor-pointer transition">
                 <Upload className="w-6 h-6 text-emerald-600 mx-auto mb-1.5" />
                 <div className="font-bold text-slate-800">
-                  {importFileName ? `File dipilih: ${importFileName}` : 'Klik untuk pilih file PDF (.pdf) atau Word (.docx)'}
+                  {importPdfReading
+                    ? 'Membaca lapisan teks PDF...'
+                    : importFileName
+                    ? `File dipilih: ${importFileName}`
+                    : 'Klik untuk pilih file PDF (.pdf) atau Word (.docx)'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   Maksimal 15 MB • Mendukung soal PG Tunggal, PG Kompleks, &amp; tabel PG Kategori
@@ -1792,23 +1872,24 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   {importFileType === 'pdf'
-                    ? 'PDF siap diproses langsung oleh AI'
+                    ? importText
+                      ? 'Pratinjau Teks Terbaca dari PDF (Siap untuk Semua Mesin AI)'
+                      : 'PDF terlampir (mode scan/gambar — diproses lewat Gemini)'
                     : 'Pratinjau Teks Word / Tempel Naskah Soal Langsung (Opsional)'}
                 </label>
                 <textarea
                   rows={5}
-                  disabled={importFileType === 'pdf'}
                   placeholder={
                     importFileType === 'pdf'
-                      ? 'File PDF terlampir siap diekstrak secara langsung...'
-                      : 'Teks dari Word (.docx) akan muncul di sini, atau Anda bisa menempel langsung teks soal dari dokumen...'
+                      ? 'File PDF terlampir. Jika PDF berupa scan gambar tanpa teks, sistem akan menggunakan Gemini (atau tempel teks di sini)...'
+                      : 'Teks dari Word (.docx) atau PDF akan muncul di sini, atau Anda bisa menempel langsung teks soal...'
                   }
                   value={importText}
                   onChange={(e) => {
                     setImportText(e.target.value);
                     if (!importFileType) setImportFileType('text');
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-[11px] disabled:bg-slate-100"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-[11px]"
                 />
               </div>
 
@@ -1881,6 +1962,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({ schoolId
                   {draftQuestions.length} dipilih)
                 </h3>
                 <p className="text-[11px] text-slate-500">
+                  {draftEngineInfo ? `Diproses oleh ${draftEngineInfo} · ` : ''}
                   Periksa atau klik <strong>Edit Soal &amp; Kunci</strong> pada tiap butir sebelum menyimpan ke Bank Soal.
                 </p>
               </div>

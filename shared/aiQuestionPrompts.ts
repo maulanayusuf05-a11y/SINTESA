@@ -1,4 +1,6 @@
 export type AiQuestionType = 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+export type AiProviderId = 'auto' | 'gemini' | 'openai' | 'workers_ai';
+export type ResolvedAiProvider = 'gemini' | 'openai' | 'workers_ai';
 
 export interface AiDraftOption {
   option_key: string;
@@ -110,9 +112,14 @@ ${input.extractedText ? `\n--- ISI DOKUMEN ---\n${input.extractedText}\n--- AKHI
 }
 
 export function normalizeAiQuestions(raw: unknown): AiDraftQuestion[] {
-  if (!Array.isArray(raw)) return [];
+  const list: unknown[] | null = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as any).questions)
+    ? (raw as any).questions
+    : null;
+  if (!list) return [];
 
-  return raw
+  return list
     .map((item: any): AiDraftQuestion | null => {
       if (!item || typeof item !== 'object') return null;
       const prompt = String(item.prompt || '').trim();
@@ -210,7 +217,7 @@ export function normalizeAiQuestions(raw: unknown): AiDraftQuestion[] {
         complex_scoring: complexScoring,
       };
     })
-    .filter((q): q is AiDraftQuestion => q !== null);
+    .filter((q: AiDraftQuestion | null): q is AiDraftQuestion => q !== null);
 }
 
 export const AI_QUESTIONS_RAW_JSON_SCHEMA = {
@@ -267,4 +274,66 @@ export const AI_QUESTIONS_RAW_JSON_SCHEMA = {
     },
     required: ['type', 'prompt', 'score_weight', 'explanation', 'options', 'category_labels', 'category_statements'],
   },
+};
+
+export const AI_QUESTIONS_OBJECT_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            enum: ['pg_tunggal', 'pg_kompleks', 'pg_kategori'],
+          },
+          prompt: { type: 'string' },
+          score_weight: { type: 'number' },
+          explanation: { type: 'string' },
+          options: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                option_key: { type: 'string' },
+                option_text: { type: 'string' },
+                is_correct: { type: 'boolean' },
+              },
+              required: ['option_key', 'option_text', 'is_correct'],
+              additionalProperties: false,
+            },
+          },
+          category_labels: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          category_statements: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                text: { type: 'string' },
+                correct_category: { type: 'string' },
+              },
+              required: ['text', 'correct_category'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: [
+          'type',
+          'prompt',
+          'score_weight',
+          'explanation',
+          'options',
+          'category_labels',
+          'category_statements',
+        ],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['questions'],
+  additionalProperties: false,
 };

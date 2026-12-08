@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   AI_QUESTION_SYSTEM_INSTRUCTION,
+  AI_QUESTIONS_OBJECT_JSON_SCHEMA,
+  AiProviderId,
+  ResolvedAiProvider,
   buildGenerateQuestionsPrompt,
   buildDocumentParsePrompt,
   normalizeAiQuestions,
@@ -15,7 +18,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const MODEL_NAME = 'gemini-4-hydrogen';
+const GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-sol';
+const DEFAULT_WORKERS_AI_MODEL =
+  process.env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 const GEMINI_RESPONSE_SCHEMA = {
   type: Type.ARRAY,
@@ -78,6 +84,17 @@ const GEMINI_RESPONSE_SCHEMA = {
   },
 };
 
+function parseJsonSafe(raw: unknown): unknown {
+  if (raw && typeof raw === 'object') return raw;
+  const text = String(raw || '').trim();
+  const cleaned = text
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '[]');
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -97,6 +114,136 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+async function callOpenAiServer(promptText: string) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    const err = new Error('OPENAI_API_KEY belum diatur pada environment server.') as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: DEFAULT_OPENAI_MODEL,
+      messages: [
+        { role: 'system', content: AI_QUESTION_SYSTEM_INSTRUCTION },
+        { role: 'user', content: promptText },
+      ],
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'exam_questions',
+          strict: true,
+          schema: AI_QUESTIONS_OBJECT_JSON_SCHEMA,
+        },
+      },
+    }),
+  });
+
+  const payload: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(payload?.error?.message || `OpenAI API error (${resp.status})`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = resp.status;
+    throw err;
+  }
+
+  const content = payload?.choices?.[0]?.message?.content ?? '{"questions":[]}';
+  return parseJsonSafe(content);
+}
+
+async function callCloudflareWorkersAiRest(promptText: string) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) {
+    const err = new Error(
+      'Cloudflare Workers AI aktif otomatis saat di-deploy ke Cloudflare Worker (atau atur CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN untuk mode Node).'
+    ) as Error & { statusCode?: number };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const strictJsonPrompt = `${promptText}
+
+FORMAT OUTPUT WAJIB:
+Kembalikan HANYA objek JSON murni berbentuk:
+{"questions":[{"type":"pg_tunggal|pg_kompleks|pg_kategori","prompt":"...","score_weight":1,"explanation":"...","options":[{"option_key":"A","option_text":"...","is_correct":true}],"category_labels":[],"category_statements":[]}]}`;
+
+  const resp = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${DEFAULT_WORKERS_AI_MODEL}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiToken}`,
+      },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: AI_QUESTION_SYSTEM_INSTRUCTION },
+          { role: 'user', content: strictJsonPrompt },
+        ],
+        response_format: { type: 'json_object' },
+        max_tokens: 4096,
+      }),
+    }
+  );
+
+  const payload: any = await resp.json().catch(() => ({}));
+  if (!resp.ok || payload?.success === false) {
+    const errMsg =
+      payload?.errors?.[0]?.message || `Cloudflare Workers AI error (${resp.status})`;
+    const err = new Error(errMsg) as Error & { statusCode?: number };
+    err.statusCode = resp.status;
+    throw err;
+  }
+
+  return parseJsonSafe(payload?.result?.response ?? payload?.result);
+}
+
+function getConfiguredServerProviders(): ResolvedAiProvider[] {
+  const list: ResolvedAiProvider[] = [];
+  if (process.env.GEMINI_API_KEY) list.push('gemini');
+  if (process.env.OPENAI_API_KEY) list.push('openai');
+  if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+    list.push('workers_ai');
+  }
+  return list;
+}
+
+function resolveProviderOrder(
+  requested: AiProviderId | undefined,
+  autoFallback: boolean,
+  configured: ResolvedAiProvider[]
+): ResolvedAiProvider[] {
+  if (configured.length === 0) return [];
+  const defaultOrder: ResolvedAiProvider[] = ['gemini', 'openai', 'workers_ai'].filter((p) =>
+    configured.includes(p as ResolvedAiProvider)
+  ) as ResolvedAiProvider[];
+
+  if (!requested || requested === 'auto') {
+    return defaultOrder;
+  }
+
+  const ordered: ResolvedAiProvider[] = [];
+  if (configured.includes(requested)) {
+    ordered.push(requested);
+  }
+  if (autoFallback || ordered.length === 0) {
+    for (const p of defaultOrder) {
+      if (!ordered.includes(p)) ordered.push(p);
+    }
+  }
+  return ordered;
+}
+
 function handleApiError(res: express.Response, err: any) {
   console.error('[AI API Error]', err);
   const status =
@@ -108,12 +255,12 @@ function handleApiError(res: express.Response, err: any) {
   const rawMessage = err?.message || 'Gagal memproses permintaan AI.';
   if (status === 403 || rawMessage.includes('API_KEY_INVALID') || rawMessage.includes('PERMISSION_DENIED')) {
     return res.status(403).json({
-      error: 'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa pengaturan Secrets.',
+      error: 'Kunci API tidak valid atau belum memiliki izin. Periksa pengaturan Secrets.',
     });
   }
   if (status === 429 || rawMessage.includes('RESOURCE_EXHAUSTED')) {
     return res.status(429).json({
-      error: 'Kuota permintaan Gemini sedang penuh. Silakan coba beberapa saat lagi.',
+      error: 'Kuota permintaan AI sedang penuh. Silakan coba beberapa saat lagi.',
     });
   }
   return res.status(status >= 400 && status < 600 ? status : 500).json({ error: rawMessage });
@@ -124,11 +271,32 @@ async function startServer() {
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+    const geminiOk = Boolean(process.env.GEMINI_API_KEY);
+    const openaiOk = Boolean(process.env.OPENAI_API_KEY);
+    const workersAiOk = Boolean(
+      process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN
+    );
+    res.json({
+      ok: true,
+      aiConfigured: geminiOk || openaiOk || workersAiOk,
+      providers: {
+        gemini: { configured: geminiOk, model: GEMINI_MODEL },
+        openai: { configured: openaiOk, model: DEFAULT_OPENAI_MODEL },
+        workers_ai: { configured: workersAiOk, model: DEFAULT_WORKERS_AI_MODEL },
+      },
+    });
   });
 
   app.post('/api/ai/generate-questions', async (req, res) => {
     try {
+      const configured = getConfiguredServerProviders();
+      if (configured.length === 0) {
+        return res.status(503).json({
+          error:
+            'Belum ada layanan AI yang terkonfigurasi di server (GEMINI_API_KEY, OPENAI_API_KEY, atau Cloudflare Workers AI).',
+        });
+      }
+
       const {
         subjectName,
         gradeLevel,
@@ -139,6 +307,8 @@ async function startServer() {
         pgKategoriCount = 1,
         categoryLabels,
         extraInstructions,
+        provider,
+        autoFallback = true,
       } = req.body || {};
 
       if (!subjectName || !topic) {
@@ -152,7 +322,6 @@ async function startServer() {
           .json({ error: 'Jumlah total soal per proses harus antara 1 hingga 30 butir.' });
       }
 
-      const ai = getGeminiClient();
       const promptText = buildGenerateQuestionsPrompt({
         subjectName: String(subjectName),
         gradeLevel: Number(gradeLevel) || 6,
@@ -165,26 +334,65 @@ async function startServer() {
         extraInstructions: extraInstructions ? String(extraInstructions) : undefined,
       });
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: promptText,
-        config: {
-          systemInstruction: AI_QUESTION_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-        },
-      });
+      const order = resolveProviderOrder(provider, Boolean(autoFallback), configured);
+      if (order.length === 0) {
+        return res.status(503).json({
+          error: `Provider AI "${provider}" belum dikonfigurasi pada server saat ini.`,
+        });
+      }
 
-      const parsed = JSON.parse((response.text ?? '[]').trim());
-      const questions = normalizeAiQuestions(parsed);
-      return res.json({ questions });
-    } catch (err) {
+      let lastError: any = null;
+      for (const p of order) {
+        try {
+          let parsed: unknown;
+          let modelUsed = GEMINI_MODEL;
+          if (p === 'gemini') {
+            const ai = getGeminiClient();
+            const response = await ai.models.generateContent({
+              model: GEMINI_MODEL,
+              contents: promptText,
+              config: {
+                systemInstruction: AI_QUESTION_SYSTEM_INSTRUCTION,
+                responseMimeType: 'application/json',
+                responseSchema: GEMINI_RESPONSE_SCHEMA,
+              },
+            });
+            parsed = parseJsonSafe(response.text ?? '[]');
+            modelUsed = GEMINI_MODEL;
+          } else if (p === 'openai') {
+            parsed = await callOpenAiServer(promptText);
+            modelUsed = DEFAULT_OPENAI_MODEL;
+          } else {
+            parsed = await callCloudflareWorkersAiRest(promptText);
+            modelUsed = DEFAULT_WORKERS_AI_MODEL;
+          }
+
+          const questions = normalizeAiQuestions(parsed);
+          if (questions.length > 0) {
+            return res.json({ questions, providerUsed: p, modelUsed });
+          }
+          lastError = new Error(`Provider ${p} mengembalikan daftar soal kosong.`);
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      return handleApiError(res, lastError);
+    } catch (err: any) {
       return handleApiError(res, err);
     }
   });
 
   app.post('/api/ai/parse-document', async (req, res) => {
     try {
+      const configured = getConfiguredServerProviders();
+      if (configured.length === 0) {
+        return res.status(503).json({
+          error:
+            'Belum ada layanan AI yang terkonfigurasi di server (GEMINI_API_KEY, OPENAI_API_KEY, atau Cloudflare Workers AI).',
+        });
+      }
+
       const {
         fileName,
         mimeType,
@@ -194,52 +402,96 @@ async function startServer() {
         gradeLevel,
         defaultCategoryLabels,
         extraInstructions,
+        provider,
+        autoFallback = true,
       } = req.body || {};
 
       if (!base64Data && !extractedText) {
         return res.status(400).json({ error: 'Konten dokumen PDF atau teks Word wajib dikirim.' });
       }
 
-      const ai = getGeminiClient();
+      const cleanExtractedText = extractedText ? String(extractedText).trim() : '';
       const promptText = buildDocumentParsePrompt({
         fileName: String(fileName || 'dokumen-soal'),
         subjectName: subjectName ? String(subjectName) : undefined,
         gradeLevel: gradeLevel ? Number(gradeLevel) : undefined,
-        extractedText: extractedText ? String(extractedText) : undefined,
+        extractedText: cleanExtractedText || undefined,
         defaultCategoryLabels: Array.isArray(defaultCategoryLabels)
           ? defaultCategoryLabels
           : undefined,
         extraInstructions: extraInstructions ? String(extraInstructions) : undefined,
       });
 
-      const contents = base64Data
-        ? {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: String(mimeType || 'application/pdf'),
-                  data: String(base64Data),
-                },
+      const order = resolveProviderOrder(provider, Boolean(autoFallback), configured);
+      if (order.length === 0) {
+        return res.status(503).json({
+          error: `Provider AI "${provider}" belum dikonfigurasi pada server saat ini.`,
+        });
+      }
+
+      let lastError: any = null;
+      for (const p of order) {
+        try {
+          let parsed: unknown;
+          let modelUsed = GEMINI_MODEL;
+          if (p === 'gemini') {
+            const ai = getGeminiClient();
+            const contents = base64Data
+              ? {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: String(mimeType || 'application/pdf'),
+                        data: String(base64Data),
+                      },
+                    },
+                    { text: promptText },
+                  ],
+                }
+              : promptText;
+            const response = await ai.models.generateContent({
+              model: GEMINI_MODEL,
+              contents,
+              config: {
+                systemInstruction: AI_QUESTION_SYSTEM_INSTRUCTION,
+                responseMimeType: 'application/json',
+                responseSchema: GEMINI_RESPONSE_SCHEMA,
               },
-              { text: promptText },
-            ],
+            });
+            parsed = parseJsonSafe(response.text ?? '[]');
+            modelUsed = GEMINI_MODEL;
+          } else if (p === 'openai') {
+            if (!cleanExtractedText) {
+              lastError = new Error(
+                'File PDF scan/gambar tanpa lapisan teks memerlukan Gemini atau tempel teks soal secara manual.'
+              );
+              continue;
+            }
+            parsed = await callOpenAiServer(promptText);
+            modelUsed = DEFAULT_OPENAI_MODEL;
+          } else {
+            if (!cleanExtractedText) {
+              lastError = new Error(
+                'File PDF scan/gambar tanpa lapisan teks belum didukung oleh Cloudflare Workers AI.'
+              );
+              continue;
+            }
+            parsed = await callCloudflareWorkersAiRest(promptText);
+            modelUsed = DEFAULT_WORKERS_AI_MODEL;
           }
-        : promptText;
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents,
-        config: {
-          systemInstruction: AI_QUESTION_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-        },
-      });
+          const questions = normalizeAiQuestions(parsed);
+          if (questions.length > 0) {
+            return res.json({ questions, providerUsed: p, modelUsed });
+          }
+          lastError = new Error(`Provider ${p} tidak menemukan butir soal pada dokumen.`);
+        } catch (err) {
+          lastError = err;
+        }
+      }
 
-      const parsed = JSON.parse((response.text ?? '[]').trim());
-      const questions = normalizeAiQuestions(parsed);
-      return res.json({ questions });
-    } catch (err) {
+      return handleApiError(res, lastError);
+    } catch (err: any) {
       return handleApiError(res, err);
     }
   });

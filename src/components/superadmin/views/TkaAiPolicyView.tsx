@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { tkaStore } from '../../../lib/tkaStore';
 import { tenantStore } from '../../../lib/supabase';
 import { useAuth } from '../../../contexts/AuthContext';
-import { AiPolicyConfig, AiSchoolUsageRecord } from '../../../types/tka';
+import { AiPolicyConfig, AiProviderChoice, AiSchoolUsageRecord } from '../../../types/tka';
 import { School } from '../../../types/database';
 import {
   Sparkles,
@@ -18,15 +18,52 @@ import {
   Lock,
   Loader2,
   Save,
+  Cpu,
 } from 'lucide-react';
+
+interface ProviderHealthInfo {
+  configured: boolean;
+  model: string;
+}
 
 interface ServerHealthState {
   loading: boolean;
   reachable: boolean;
   aiConfigured: boolean;
+  providers: {
+    gemini: ProviderHealthInfo;
+    openai: ProviderHealthInfo;
+    workers_ai: ProviderHealthInfo;
+  };
   error?: string;
   checkedAt?: string;
 }
+
+const PROVIDER_CARDS: Array<{
+  id: Exclude<AiProviderChoice, 'auto'>;
+  name: string;
+  secretHint: string;
+  strength: string;
+}> = [
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    secretHint: 'GEMINI_API_KEY (Secrets)',
+    strength: 'Unggul membaca PDF langsung termasuk tabel & gambar scan.',
+  },
+  {
+    id: 'openai',
+    name: 'ChatGPT (OpenAI)',
+    secretHint: 'OPENAI_API_KEY (Secrets)',
+    strength: 'Model terbaru gpt-6.2-sol, akurat untuk soal HOTS & JSON terstruktur.',
+  },
+  {
+    id: 'workers_ai',
+    name: 'Cloudflare Workers AI',
+    secretHint: 'Binding [ai] di wrangler.jsonc',
+    strength: 'Berjalan native di Cloudflare Worker, cepat & hemat biaya tanpa API key eksternal.',
+  },
+];
 
 export const TkaAiPolicyView: React.FC = () => {
   const { user } = useAuth();
@@ -42,12 +79,16 @@ export const TkaAiPolicyView: React.FC = () => {
   const [allowGenerate, setAllowGenerate] = useState<boolean>(policy.allowGenerateQuestions);
   const [allowImport, setAllowImport] = useState<boolean>(policy.allowDocumentImport);
   const [defaultQuota, setDefaultQuota] = useState<number>(policy.dailyQuotaPerSchool);
+  const [preferredProvider, setPreferredProvider] = useState<AiProviderChoice>(
+    policy.preferredProvider || 'auto'
+  );
+  const [autoFallback, setAutoFallback] = useState<boolean>(policy.autoFallback ?? true);
 
   // Per-school search & filter
   const [searchTerm, setSearchTerm] = useState('');
   const [accessFilter, setAccessFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
 
-  // Custom quota inline edit modal/popover per school
+  // Custom quota modal per school
   const [editingQuotaSchool, setEditingQuotaSchool] = useState<School | null>(null);
   const [customQuotaInput, setCustomQuotaInput] = useState<string>('');
 
@@ -55,6 +96,11 @@ export const TkaAiPolicyView: React.FC = () => {
     loading: true,
     reachable: false,
     aiConfigured: false,
+    providers: {
+      gemini: { configured: false, model: 'gemini-4-hydrogen' },
+      openai: { configured: false, model: 'gpt-6.2-sol' },
+      workers_ai: { configured: false, model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast' },
+    },
   });
 
   const [toast, setToast] = useState<string | null>(null);
@@ -88,16 +134,39 @@ export const TkaAiPolicyView: React.FC = () => {
         loading: false,
         reachable: Boolean(data?.ok ?? true),
         aiConfigured: Boolean(data?.aiConfigured),
-        checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        providers: {
+          gemini: data?.providers?.gemini || {
+            configured: Boolean(data?.aiConfigured),
+            model: 'gemini-4-hydrogen',
+          },
+          openai: data?.providers?.openai || {
+            configured: false,
+            model: 'gpt-6.2-sol',
+          },
+          workers_ai: data?.providers?.workers_ai || {
+            configured: false,
+            model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+          },
+        },
+        checkedAt: new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
       });
     } catch (err: any) {
-      setHealth({
+      setHealth((prev) => ({
+        ...prev,
         loading: false,
         reachable: false,
         aiConfigured: false,
         error: err?.message || 'Endpoint server tidak terjangkau',
-        checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      });
+        checkedAt: new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      }));
     }
   };
 
@@ -112,6 +181,8 @@ export const TkaAiPolicyView: React.FC = () => {
     setAllowGenerate(nextPolicy.allowGenerateQuestions);
     setAllowImport(nextPolicy.allowDocumentImport);
     setDefaultQuota(nextPolicy.dailyQuotaPerSchool);
+    setPreferredProvider(nextPolicy.preferredProvider || 'auto');
+    setAutoFallback(nextPolicy.autoFallback ?? true);
     setUsageMap(tkaStore.getAllSchoolsAiUsageToday());
   };
 
@@ -122,6 +193,8 @@ export const TkaAiPolicyView: React.FC = () => {
       allowGenerateQuestions: allowGenerate,
       allowDocumentImport: allowImport,
       dailyQuotaPerSchool: Math.max(0, Math.floor(Number(defaultQuota) || 0)),
+      preferredProvider,
+      autoFallback,
       updatedBy: user?.email || 'super_admin',
     });
     setPolicy(updated);
@@ -130,8 +203,10 @@ export const TkaAiPolicyView: React.FC = () => {
       allowGenerateQuestions: updated.allowGenerateQuestions,
       allowDocumentImport: updated.allowDocumentImport,
       dailyQuotaPerSchool: updated.dailyQuotaPerSchool,
+      preferredProvider: updated.preferredProvider,
+      autoFallback: updated.autoFallback,
     });
-    showToast('Kebijakan & kuota layanan AI global berhasil disimpan.');
+    showToast('Kebijakan provider & kuota layanan AI pusat berhasil disimpan.');
   };
 
   const handleToggleSchoolAi = (school: School) => {
@@ -192,7 +267,6 @@ export const TkaAiPolicyView: React.FC = () => {
     showToast(`Pengaturan AI ${school.name} dikembalikan ke bawaan global.`);
   };
 
-  // Summaries
   const totalUsageToday = Object.values(usageMap).reduce((sum, rec) => sum + (rec?.count || 0), 0);
   const disabledSchoolsCount = schools.filter(
     (s) => policy.schoolOverrides[s.id]?.enabled === false
@@ -210,9 +284,15 @@ export const TkaAiPolicyView: React.FC = () => {
     return matchesQuery;
   });
 
+  const activeProviderLabel: Record<AiProviderChoice, string> = {
+    auto: 'Otomatis (Auto Fallback)',
+    gemini: 'Google Gemini',
+    openai: 'ChatGPT (OpenAI)',
+    workers_ai: 'Cloudflare Workers AI',
+  };
+
   return (
     <div className="space-y-6">
-      {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-semibold border border-slate-700">
           <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -227,10 +307,10 @@ export const TkaAiPolicyView: React.FC = () => {
             Layanan &amp; Sistem / Kontrol Layanan AI
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-            Kontrol Layanan &amp; Kuota AI Pusat
+            Kontrol Mesin &amp; Kuota AI Pusat
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Pantau kesiapan layanan Gemini di server/Cloudflare Worker, atur akses per sekolah, dan kendalikan kuota harian pembuatan soal AI.
+            Pilih mesin AI yang digunakan seluruh sekolah (Gemini, ChatGPT, atau Cloudflare Workers AI) serta pantau batas kuota harian.
           </p>
         </div>
 
@@ -246,108 +326,126 @@ export const TkaAiPolicyView: React.FC = () => {
           ) : (
             <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
           )}
-          <span>Cek Status Server</span>
+          <span>Cek Status Mesin AI</span>
         </button>
       </div>
 
-      {/* Section 1: Server Readiness & Security Notice */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  health.loading
-                    ? 'bg-slate-100 text-slate-500'
-                    : health.aiConfigured
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-amber-50 text-amber-700'
-                }`}
-              >
-                {health.loading ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : health.aiConfigured ? (
-                  <ShieldCheck className="w-5 h-5" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5" />
-                )}
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Status Koneksi Layanan AI (Server / Cloudflare Worker)
-                </h2>
-                <p className="text-xs text-slate-600 mt-1">
-                  {health.loading
-                    ? 'Memeriksa status endpoint /api/health...'
-                    : health.aiConfigured
-                    ? 'Aktif dan siap digunakan. Variabel rahasia GEMINI_API_KEY terpasang aman di lingkungan server/Worker.'
-                    : health.reachable
-                    ? 'Server merespons, namun GEMINI_API_KEY belum terpasang di Cloudflare Worker Secrets atau Environment Server.'
-                    : `Server proxy AI belum terjangkau (${health.error || 'periksa deployment Worker'}).`}
-                </p>
-              </div>
-            </div>
-
-            <span
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 border ${
-                health.loading
-                  ? 'bg-slate-50 text-slate-600 border-slate-200'
-                  : health.aiConfigured
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-rose-50 text-rose-700 border-rose-200'
-              }`}
+      {/* Section 1: 3-Provider Health Cards + Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+        {PROVIDER_CARDS.map((card) => {
+          const info = health.providers[card.id];
+          return (
+            <div
+              key={card.id}
+              className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
             >
-              {health.loading
-                ? 'Memeriksa...'
-                : health.aiConfigured
-                ? 'Kunci Server Aktif'
-                : 'Belum Terkonfigurasi'}
-            </span>
-          </div>
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Cpu
+                      className={`w-4 h-4 shrink-0 ${
+                        info.configured ? 'text-emerald-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="text-sm font-bold text-slate-900">{card.name}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                      health.loading
+                        ? 'bg-slate-50 text-slate-500 border-slate-200'
+                        : info.configured
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    {health.loading ? 'Cek...' : info.configured ? 'Siap' : 'Belum Aktif'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">{card.strength}</p>
+              </div>
 
-          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
-            <div className="flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>
-                Demi keamanan, API key tidak disimpan atau dimasukkan lewat browser—atur melalui{' '}
-                <code className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-800 font-mono text-[11px]">
-                  wrangler secret put GEMINI_API_KEY
-                </code>
-              </span>
+              <div className="pt-2.5 border-t border-slate-100 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2 text-slate-500">
+                  <span>Model:</span>
+                  <span className="font-mono font-semibold text-slate-800 truncate">{info.model}</span>
+                </div>
+                <div className="text-[10px] text-slate-400 font-mono truncate">{card.secretHint}</div>
+              </div>
             </div>
-            {health.checkedAt && (
-              <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
-                Terakhir dicek: {health.checkedAt}
-              </span>
-            )}
-          </div>
-        </div>
+          );
+        })}
 
         {/* Quick KPI Summary */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 grid grid-cols-2 gap-3">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-[11px] font-semibold text-slate-500">Sekolah Dapat Akses AI</div>
-            <div className="text-2xl font-black text-slate-900 mt-1 font-mono tabular-nums">
-              {activeAiSchoolsCount}
-              <span className="text-xs font-semibold text-slate-400"> / {schools.length}</span>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-[10px] font-semibold text-slate-500">Sekolah Aktif AI</div>
+              <div className="text-xl font-black text-slate-900 mt-0.5 font-mono tabular-nums">
+                {activeAiSchoolsCount}
+                <span className="text-xs font-semibold text-slate-400">/{schools.length}</span>
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-[10px] font-semibold text-slate-500">Dipakai Hari Ini</div>
+              <div className="text-xl font-black text-blue-700 mt-0.5 font-mono tabular-nums">
+                {totalUsageToday}x
+              </div>
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-[11px] font-semibold text-slate-500">Pemakaian AI Hari Ini</div>
-            <div className="text-2xl font-black text-blue-700 mt-1 font-mono tabular-nums">
-              {totalUsageToday}x
+
+          <div className="pt-2.5 border-t border-slate-100 space-y-1 text-[11px]">
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span>Mesin Aktif:</span>
+              <span className="font-bold text-slate-900 truncate">
+                {activeProviderLabel[policy.preferredProvider]}
+              </span>
             </div>
-          </div>
-          <div className="col-span-2 pt-1 flex items-center justify-between text-xs text-slate-600">
-            <span>Kuota Standar Harian</span>
-            <span className="font-mono font-bold tabular-nums text-slate-900">
-              {policy.dailyQuotaPerSchool === 0 ? 'Tanpa Batas' : `${policy.dailyQuotaPerSchool} permintaan/hari`}
-            </span>
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span>Standar Kuota:</span>
+              <span className="font-mono font-bold tabular-nums text-slate-900">
+                {policy.dailyQuotaPerSchool === 0 ? 'Tanpa Batas' : `${policy.dailyQuotaPerSchool}x/hari`}
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Section 2: Global Policy Form */}
+      {/* Security Reminder Bar */}
+      <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+        <div className="flex items-center gap-2">
+          <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>
+            Semua API key (
+            <code className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px]">
+              GEMINI_API_KEY
+            </code>
+            ,{' '}
+            <code className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px]">
+              OPENAI_API_KEY
+            </code>
+            ) dikelola aman melalui Cloudflare Worker Secrets—tidak dimasukkan lewat antarmuka browser.
+          </span>
+        </div>
+        {health.checkedAt && (
+          <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+            Dicek: {health.checkedAt}
+          </span>
+        )}
+      </div>
+
+      {!health.loading && !health.aiConfigured && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <div>
+            <strong>Belum ada provider AI aktif terdeteksi di server saat ini.</strong>{' '}
+            {health.error
+              ? `(${health.error})`
+              : 'Pastikan salah satu dari GEMINI_API_KEY, OPENAI_API_KEY, atau binding [ai] Cloudflare Workers AI sudah terpasang pada Worker/Environment Anda.'}
+          </div>
+        </div>
+      )}
+
+      {/* Section 2: Global Provider & Policy Form */}
       <form
         onSubmit={handleSaveGlobalPolicy}
         className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5"
@@ -356,9 +454,11 @@ export const TkaAiPolicyView: React.FC = () => {
           <div className="flex items-center gap-2.5">
             <Sliders className="w-4 h-4 text-blue-600 shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Kebijakan &amp; Batas Kuota Global</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                Pengaturan Mesin AI &amp; Kebijakan Global
+              </h2>
               <p className="text-xs text-slate-500">
-                Berlaku untuk seluruh Admin Sekolah saat membuat soal AI atau mengekstrak file PDF/Word.
+                Admin Sekolah otomatis mengikuti mesin AI yang dipilih oleh Super Admin di sini.
               </p>
             </div>
           </div>
@@ -367,13 +467,66 @@ export const TkaAiPolicyView: React.FC = () => {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          {/* Toggle 1: Global Master Switch */}
+        {/* Provider Selector */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-slate-800">
+            Pilih Mesin AI Utama (Kendali Pusat)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            {(
+              [
+                {
+                  id: 'auto',
+                  title: 'Otomatis (Auto Fallback)',
+                  desc: 'Memilih provider yang siap secara otomatis & pindah ke cadangan jika limit.',
+                },
+                {
+                  id: 'gemini',
+                  title: 'Google Gemini',
+                  desc: 'Terbaik untuk baca PDF tabel/scan secara langsung.',
+                },
+                {
+                  id: 'openai',
+                  title: 'ChatGPT (gpt-6.2-sol)',
+                  desc: 'Model OpenAI terbaru untuk soal HOTS & struktur rapi.',
+                },
+                {
+                  id: 'workers_ai',
+                  title: 'Cloudflare Workers AI',
+                  desc: 'Native di Cloudflare Worker (Llama 3.3 70B), cepat & hemat.',
+                },
+              ] as Array<{ id: AiProviderChoice; title: string; desc: string }>
+            ).map((opt) => {
+              const selected = preferredProvider === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPreferredProvider(opt.id)}
+                  className={`p-3.5 rounded-xl border text-left transition space-y-1 ${
+                    selected
+                      ? 'bg-blue-50 border-blue-500 text-blue-950'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold">{opt.title}</span>
+                    {selected && <CheckCircle className="w-4 h-4 text-blue-600 shrink-0" />}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">{opt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Feature & Quota Toggles */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
           <label className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50 transition">
             <div>
               <div className="font-bold text-slate-900">Sakelar AI Global</div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Aktifkan atau hentikan seluruh layanan AI untuk semua sekolah.
+                Aktifkan layanan AI di seluruh sekolah.
               </div>
             </div>
             <input
@@ -384,12 +537,26 @@ export const TkaAiPolicyView: React.FC = () => {
             />
           </label>
 
-          {/* Toggle 2: Generate Soal AI */}
           <label className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50 transition">
             <div>
-              <div className="font-bold text-slate-900">Buat Soal Otomatis AI</div>
+              <div className="font-bold text-slate-900">Fallback Otomatis</div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Izinkan Admin Sekolah menyusun soal PG Tunggal, Kompleks, &amp; Kategori dengan AI.
+                Pindah mesin cadangan bila provider utama sibuk/PDF scan.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoFallback}
+              onChange={(e) => setAutoFallback(e.target.checked)}
+              className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+          </label>
+
+          <label className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50 transition">
+            <div>
+              <div className="font-bold text-slate-900">Buat Soal AI</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Izinkan generate soal dari topik materi.
               </div>
             </div>
             <input
@@ -400,12 +567,11 @@ export const TkaAiPolicyView: React.FC = () => {
             />
           </label>
 
-          {/* Toggle 3: Import PDF/Word */}
           <label className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50 transition">
             <div>
-              <div className="font-bold text-slate-900">Ekstraksi PDF / Word AI</div>
+              <div className="font-bold text-slate-900">Import PDF / Word</div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Izinkan ekstraksi naskah soal dan kunci jawaban dari unggahan PDF/Word.
+                Izinkan ekstraksi soal dari file dokumen.
               </div>
             </div>
             <input
@@ -416,10 +582,9 @@ export const TkaAiPolicyView: React.FC = () => {
             />
           </label>
 
-          {/* Input 4: Default Daily Quota */}
           <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
             <label htmlFor="default-daily-quota" className="block font-bold text-slate-900">
-              Kuota Harian Default / Sekolah
+              Kuota Harian / Sekolah
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -429,10 +594,10 @@ export const TkaAiPolicyView: React.FC = () => {
                 max={1000}
                 value={defaultQuota}
                 onChange={(e) => setDefaultQuota(Math.max(0, Number(e.target.value)))}
-                className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 tabular-nums"
+                className="w-20 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 tabular-nums"
               />
               <span className="text-[11px] text-slate-500">
-                {defaultQuota === 0 ? 'Tanpa batas' : 'permintaan / hari'}
+                {defaultQuota === 0 ? 'Tanpa batas' : 'x / hari'}
               </span>
             </div>
           </div>
@@ -444,7 +609,7 @@ export const TkaAiPolicyView: React.FC = () => {
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition whitespace-nowrap"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Simpan Kebijakan Global</span>
+            <span>Simpan Pengaturan AI Pusat</span>
           </button>
         </div>
       </form>

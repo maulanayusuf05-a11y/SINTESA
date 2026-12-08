@@ -136,11 +136,15 @@ export interface AiSchoolOverride {
   customDailyQuota?: number | null;
 }
 
+export type AiProviderChoice = 'auto' | 'gemini' | 'openai' | 'workers_ai';
+
 export interface AiPolicyConfig {
   globalEnabled: boolean;
   allowGenerateQuestions: boolean;
   allowDocumentImport: boolean;
   dailyQuotaPerSchool: number; // 0 = tanpa batas
+  preferredProvider: AiProviderChoice;
+  autoFallback: boolean;
   schoolOverrides: Record<string, AiSchoolOverride>;
   updatedAt: string;
   updatedBy?: string;

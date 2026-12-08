@@ -332,6 +332,8 @@ class TkaStore {
       allowGenerateQuestions: true,
       allowDocumentImport: true,
       dailyQuotaPerSchool: 20,
+      preferredProvider: 'auto',
+      autoFallback: true,
       schoolOverrides: {},
       updatedAt: new Date().toISOString(),
     };
@@ -339,6 +341,8 @@ class TkaStore {
     return {
       ...def,
       ...stored,
+      preferredProvider: stored.preferredProvider || 'auto',
+      autoFallback: stored.autoFallback ?? true,
       schoolOverrides: stored.schoolOverrides || {},
     };
   }
