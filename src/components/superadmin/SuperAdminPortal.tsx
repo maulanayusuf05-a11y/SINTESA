@@ -66,10 +66,10 @@ export const SuperAdminPortal: React.FC = () => {
   const [activeMenu, setActiveMenu] = useState<string>('dashboard');
   const [activeSubMenu, setActiveSubMenu] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
-  const [dataMasterExpanded, setDataMasterExpanded] = useState<boolean>(true);
+  const [dataMasterExpanded, setDataMasterExpanded] = useState<boolean>(false);
   const [userMgmtExpanded, setUserMgmtExpanded] = useState<boolean>(false);
   const [examMgmtExpanded, setExamMgmtExpanded] = useState<boolean>(false);
-  const [bankSoalExpanded, setBankSoalExpanded] = useState<boolean>(true);
+  const [bankSoalExpanded, setBankSoalExpanded] = useState<boolean>(false);
   const [calendarExpanded, setCalendarExpanded] = useState<boolean>(false);
   const [monitoringExpanded, setMonitoringExpanded] = useState<boolean>(false);
   const [resultsExpanded, setResultsExpanded] = useState<boolean>(false);
