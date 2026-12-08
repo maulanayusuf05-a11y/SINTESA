@@ -26,11 +26,13 @@ import {
 interface TkaManajemenUjianViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaManajemenUjianView: React.FC<TkaManajemenUjianViewProps> = ({
   subTab = 'jenis_ujian',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const { user } = useAuth();
 
@@ -379,56 +381,58 @@ export const TkaManajemenUjianView: React.FC<TkaManajemenUjianViewProps> = ({
       )}
 
       {/* Top Header & Subtab Bar */}
-      <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span className="w-2.5 h-6 bg-blue-600 rounded-full inline-block"></span>
-            Manajemen Ujian Nasional SINTESA
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pengaturan jenis asesmen, parameter konfigurasi ujian, serta periode pelaksanaan ujian nasional
-          </p>
+      {!hideTopBar && (
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+              <span className="w-2.5 h-6 bg-blue-600 rounded-full inline-block"></span>
+              Manajemen Ujian Nasional SINTESA
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pengaturan jenis asesmen, parameter konfigurasi ujian, serta periode pelaksanaan ujian nasional
+            </p>
+          </div>
+
+          {/* Submenu Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 bg-slate-100/80 rounded-xl border border-slate-200/60">
+            <button
+              onClick={() => handleSubTabChange('jenis_ujian')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                activeSubTab === 'jenis_ujian'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Jenis Ujian ({examTypes.length})</span>
+            </button>
+
+            <button
+              onClick={() => handleSubTabChange('konfigurasi_ujian')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                activeSubTab === 'konfigurasi_ujian'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Konfigurasi Ujian ({examConfigs.length})</span>
+            </button>
+
+            <button
+              onClick={() => handleSubTabChange('periode_ujian')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                activeSubTab === 'periode_ujian'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>Periode Ujian ({examPeriods.length})</span>
+            </button>
+          </div>
         </div>
-
-        {/* Submenu Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 bg-slate-100/80 rounded-xl border border-slate-200/60">
-          <button
-            onClick={() => handleSubTabChange('jenis_ujian')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-              activeSubTab === 'jenis_ujian'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <Tag className="w-3.5 h-3.5" />
-            <span>Jenis Ujian ({examTypes.length})</span>
-          </button>
-
-          <button
-            onClick={() => handleSubTabChange('konfigurasi_ujian')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-              activeSubTab === 'konfigurasi_ujian'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Konfigurasi Ujian ({examConfigs.length})</span>
-          </button>
-
-          <button
-            onClick={() => handleSubTabChange('periode_ujian')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-              activeSubTab === 'periode_ujian'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <CalendarRange className="w-3.5 h-3.5" />
-            <span>Periode Ujian ({examPeriods.length})</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* ===================================================================== */}
       {/* SUBTAB 1: JENIS UJIAN                                                 */}

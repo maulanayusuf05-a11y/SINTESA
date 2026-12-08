@@ -12,6 +12,13 @@ import {
   AiPolicyConfig,
   AiSchoolOverride,
   AiSchoolUsageRecord,
+  QuestionCategoryItem,
+  CentralQuestionItem,
+  AcademicCalendarEvent,
+  SecurityPolicyConfig,
+  SecurityIncidentItem,
+  GuideDocumentItem,
+  SystemSettingsConfig,
 } from '../types/tka';
 
 const INITIAL_PERMISSION_REQUESTS: SchoolPermissionRequest[] = [];
@@ -512,6 +519,270 @@ class TkaStore {
       limit,
       remaining,
     };
+  }
+
+  cleanupSchoolData(schoolId: string): void {
+    this.set(
+      'tickets',
+      this.getTickets().filter((t) => t.school_id !== schoolId)
+    );
+    this.set(
+      'proctor_computers',
+      this.getProctorComputers().filter((p) => p.school_id !== schoolId)
+    );
+    this.set(
+      'blank_spot_requests',
+      this.getBlankSpotRequests().filter((r) => r.school_id !== schoolId)
+    );
+    this.set(
+      'permission_requests',
+      this.getPermissionRequests().filter((r) => r.school_id !== schoolId)
+    );
+    this.resetSchoolAiOverride(schoolId);
+    this.resetSchoolAiUsageToday(schoolId);
+  }
+
+  // =========================================================================
+  // BANK SOAL PUSAT: KATEGORI SOAL & KUMPULAN SOAL
+  // =========================================================================
+  getQuestionCategories(): QuestionCategoryItem[] {
+    const def: QuestionCategoryItem[] = [
+      {
+        id: 'cat-lit',
+        code: 'LIT-UMUM',
+        name: 'Literasi Membaca',
+        default_type: 'pg_tunggal',
+        description: 'Pemahaman teks informasi dan sastra tingkat SD/MI.',
+        is_active: true,
+        created_at: '2026-01-10T00:00:00.000Z',
+      },
+      {
+        id: 'cat-num',
+        code: 'NUM-UMUM',
+        name: 'Numerasi & Penalaran',
+        default_type: 'pg_kompleks',
+        description: 'Aplikasi konsep bilangan, geometri, dan data.',
+        is_active: true,
+        created_at: '2026-01-10T00:00:00.000Z',
+      },
+      {
+        id: 'cat-kat',
+        code: 'EVAL-KAT',
+        name: 'Evaluasi Pernyataan',
+        default_type: 'pg_kategori',
+        description: 'Penilaian kesesuaian beberapa pernyataan dalam satu matriks.',
+        is_active: true,
+        created_at: '2026-01-10T00:00:00.000Z',
+      },
+    ];
+    return this.get<QuestionCategoryItem[]>('question_categories', def);
+  }
+
+  saveQuestionCategory(item: QuestionCategoryItem): QuestionCategoryItem[] {
+    const list = this.getQuestionCategories();
+    const idx = list.findIndex((c) => c.id === item.id);
+    if (idx >= 0) list[idx] = item;
+    else list.unshift(item);
+    this.set('question_categories', list);
+    return list;
+  }
+
+  deleteQuestionCategory(id: string): QuestionCategoryItem[] {
+    const filtered = this.getQuestionCategories().filter((c) => c.id !== id);
+    this.set('question_categories', filtered);
+    return filtered;
+  }
+
+  getCentralQuestions(): CentralQuestionItem[] {
+    return this.get<CentralQuestionItem[]>('central_questions', []);
+  }
+
+  saveCentralQuestion(item: CentralQuestionItem): CentralQuestionItem[] {
+    const list = this.getCentralQuestions();
+    const idx = list.findIndex((q) => q.id === item.id);
+    if (idx >= 0) list[idx] = item;
+    else list.unshift(item);
+    this.set('central_questions', list);
+    return list;
+  }
+
+  deleteCentralQuestion(id: string): CentralQuestionItem[] {
+    const filtered = this.getCentralQuestions().filter((q) => q.id !== id);
+    this.set('central_questions', filtered);
+    return filtered;
+  }
+
+  // =========================================================================
+  // KALENDER AKADEMIK UJIAN
+  // =========================================================================
+  getAcademicCalendarEvents(): AcademicCalendarEvent[] {
+    return this.get<AcademicCalendarEvent[]>('academic_calendar_events', []);
+  }
+
+  saveAcademicCalendarEvent(evt: AcademicCalendarEvent): AcademicCalendarEvent[] {
+    const list = this.getAcademicCalendarEvents();
+    const idx = list.findIndex((e) => e.id === evt.id);
+    if (idx >= 0) list[idx] = evt;
+    else list.unshift(evt);
+    this.set('academic_calendar_events', list);
+    return list;
+  }
+
+  deleteAcademicCalendarEvent(id: string): AcademicCalendarEvent[] {
+    const filtered = this.getAcademicCalendarEvents().filter((e) => e.id !== id);
+    this.set('academic_calendar_events', filtered);
+    return filtered;
+  }
+
+  // =========================================================================
+  // KEAMANAN SISTEM: KEBIJAKAN & RIWAYAT INSIDEN
+  // =========================================================================
+  getSecurityPolicy(): SecurityPolicyConfig {
+    const def: SecurityPolicyConfig = {
+      enforceFullscreen: true,
+      maxTabViolations: 3,
+      singleSessionPerStudent: true,
+      tokenRotationMinutes: 15,
+      minPasswordLength: 6,
+      autoSuspendOnRepeatedViolation: false,
+      auditRetentionDays: 365,
+      updatedAt: new Date().toISOString(),
+    };
+    return { ...def, ...this.get<Partial<SecurityPolicyConfig>>('security_policy', def) };
+  }
+
+  saveSecurityPolicy(updates: Partial<SecurityPolicyConfig>): SecurityPolicyConfig {
+    const next: SecurityPolicyConfig = {
+      ...this.getSecurityPolicy(),
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    this.set('security_policy', next);
+    return next;
+  }
+
+  getSecurityIncidents(): SecurityIncidentItem[] {
+    return this.get<SecurityIncidentItem[]>('security_incidents', []);
+  }
+
+  saveSecurityIncident(item: SecurityIncidentItem): SecurityIncidentItem[] {
+    const list = this.getSecurityIncidents();
+    const idx = list.findIndex((i) => i.id === item.id);
+    if (idx >= 0) list[idx] = item;
+    else list.unshift(item);
+    this.set('security_incidents', list);
+    return list;
+  }
+
+  // =========================================================================
+  // INFORMASI & PANDUAN
+  // =========================================================================
+  getGuideDocuments(): GuideDocumentItem[] {
+    const def: GuideDocumentItem[] = [
+      {
+        id: 'guide-proktor-1',
+        title: 'Prosedur Rilis Token & Aktivasi Sesi Ujian Ruang Lab',
+        audience: 'Proktor',
+        category: 'Teknis Proktor',
+        summary: 'Langkah sinkronisasi peserta, pembacaan token pusat, dan reset login peserta terkendala.',
+        steps: [
+          'Pastikan seluruh komputer klien terhubung ke jaringan dan membuka browser ujian.',
+          'Ambil kode token 6 digit terbaru pada menu Pengawasan Proktor.',
+          'Gunakan tombol Reset Login apabila peserta mengalami putus koneksi atau ganti perangkat.',
+        ],
+        updated_at: '2026-01-15T00:00:00.000Z',
+      },
+      {
+        id: 'guide-admin-2',
+        title: 'Penyusunan Bank Soal (PG Tunggal, PG Kompleks, PG Kategori) & AI',
+        audience: 'Admin Sekolah',
+        category: 'Panduan Soal & AI',
+        summary: 'Panduan menyusun soal manual, impor dokumen PDF/Word, serta pemanfaatan generator AI.',
+        steps: [
+          'Buka menu Bank Soal Sekolah lalu pilih atau buat paket bank soal sesuai mata pelajaran.',
+          'Pilih tipe butir soal: PG Tunggal, PG Kompleks (banyak pilihan benar), atau PG Kategori (tabel pernyataan).',
+          'Gunakan fitur Buat Soal AI atau Import Dokumen selama kuota harian sekolah tersedia.',
+        ],
+        updated_at: '2026-01-15T00:00:00.000Z',
+      },
+    ];
+    return this.get<GuideDocumentItem[]>('guide_documents', def);
+  }
+
+  saveGuideDocument(doc: GuideDocumentItem): GuideDocumentItem[] {
+    const list = this.getGuideDocuments();
+    const idx = list.findIndex((d) => d.id === doc.id);
+    if (idx >= 0) list[idx] = doc;
+    else list.unshift(doc);
+    this.set('guide_documents', list);
+    return list;
+  }
+
+  deleteGuideDocument(id: string): GuideDocumentItem[] {
+    const filtered = this.getGuideDocuments().filter((d) => d.id !== id);
+    this.set('guide_documents', filtered);
+    return filtered;
+  }
+
+  // =========================================================================
+  // PENGATURAN SISTEM
+  // =========================================================================
+  getSystemSettings(): SystemSettingsConfig {
+    const def: SystemSettingsConfig = {
+      identity: {
+        appName: 'SINTESA PUSAT',
+        appSubtitle: 'Sistem Informasi Tes dan Asesmen',
+        institutionName: 'Pusat Asesmen Pendidikan',
+        supportEmail: 'posko@sintesa.edujian.id',
+        supportPhone: '1500-005',
+        academicYear: '2025/2026',
+        footerText: 'SINTESA · Platform Asesmen Digital Multi-Tenant',
+      },
+      general: {
+        timezone: 'WIB',
+        defaultExamDuration: 90,
+        defaultPassingGrade: 75,
+        allowSchoolSelfRegistration: true,
+        maintenanceMode: false,
+      },
+      storage: {
+        autoBackupEnabled: true,
+        backupFrequency: 'daily',
+        retentionDays: 90,
+        lastBackupAt: null,
+      },
+      notifications: {
+        emailNotifications: true,
+        newSchoolRegistrationAlert: true,
+        openTicketAlert: true,
+        securityIncidentAlert: true,
+        aiQuotaWarningPct: 85,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    const stored = this.get<Partial<SystemSettingsConfig>>('system_settings', def);
+    return {
+      identity: { ...def.identity, ...(stored.identity || {}) },
+      general: { ...def.general, ...(stored.general || {}) },
+      storage: { ...def.storage, ...(stored.storage || {}) },
+      notifications: { ...def.notifications, ...(stored.notifications || {}) },
+      updatedAt: stored.updatedAt || def.updatedAt,
+    };
+  }
+
+  saveSystemSettings(updates: Partial<SystemSettingsConfig>): SystemSettingsConfig {
+    const current = this.getSystemSettings();
+    const next: SystemSettingsConfig = {
+      identity: updates.identity ? { ...current.identity, ...updates.identity } : current.identity,
+      general: updates.general ? { ...current.general, ...updates.general } : current.general,
+      storage: updates.storage ? { ...current.storage, ...updates.storage } : current.storage,
+      notifications: updates.notifications
+        ? { ...current.notifications, ...updates.notifications }
+        : current.notifications,
+      updatedAt: new Date().toISOString(),
+    };
+    this.set('system_settings', next);
+    return next;
   }
 }
 

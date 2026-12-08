@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { tkaStore } from '../../../lib/tkaStore';
 import { School, SchoolStatus, SchoolType } from '../../../types/database';
 import {
   Building2,
@@ -19,6 +20,7 @@ import {
   MapPin,
   KeyRound,
   Trash2,
+  AlertTriangle,
   ExternalLink,
   ChevronRight,
   Database,
@@ -47,8 +49,9 @@ export const TkaKelolaSekolahView: React.FC = () => {
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
 
-  // Password reset modal feedback
+  // Password reset & delete confirmation modal
   const [resetSuccessModal, setResetSuccessModal] = useState<{ school: School; tempPass: string } | null>(null);
+  const [schoolToDelete, setSchoolToDelete] = useState<School | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Extract unique provinces
@@ -82,6 +85,22 @@ export const TkaKelolaSekolahView: React.FC = () => {
       tenantStore.saveProfile({ ...admin, password: tempPass });
     }
     setResetSuccessModal({ school, tempPass });
+  };
+
+  const handleConfirmDeleteSchool = () => {
+    if (!schoolToDelete) return;
+    const target = schoolToDelete;
+    const summary = tenantStore.deleteSchool(target.id);
+    tkaStore.cleanupSchoolData(target.id);
+    setSchools(tenantStore.getSchools());
+    if (selectedSchool?.id === target.id) {
+      setSelectedSchool(null);
+    }
+    setSchoolToDelete(null);
+    setStatusMessage(
+      `Sekolah "${target.name}" (NPSN: ${target.npsn}) beserta ${summary.deletedStudents} siswa, ${summary.deletedClasses} rombel, dan ${summary.deletedProfiles} akun pengguna telah dihapus permanen.`
+    );
+    setTimeout(() => setStatusMessage(null), 5000);
   };
 
   const handleCreateSchool = (e: React.FormEvent) => {
@@ -344,6 +363,13 @@ export const TkaKelolaSekolahView: React.FC = () => {
                               <ShieldCheck className="w-4 h-4 text-emerald-600" />
                             )}
                           </button>
+                          <button
+                            onClick={() => setSchoolToDelete(school)}
+                            className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded transition"
+                            title="Hapus Data Sekolah Permanen"
+                          >
+                            <Trash2 className="w-4 h-4 text-rose-600" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -426,23 +452,96 @@ export const TkaKelolaSekolahView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t">
-              <button
-                onClick={() => handleToggleStatus(selectedSchool)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  selectedSchool.status === 'active'
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                }`}
-              >
-                {selectedSchool.status === 'active' ? 'Tangguhkan (Suspend)' : 'Aktifkan Kembali'}
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-3 border-t">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleToggleStatus(selectedSchool)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                    selectedSchool.status === 'active'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+                >
+                  {selectedSchool.status === 'active' ? 'Tangguhkan (Suspend)' : 'Aktifkan Kembali'}
+                </button>
+                <button
+                  onClick={() => setSchoolToDelete(selectedSchool)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center gap-1.5 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus Sekolah</span>
+                </button>
+              </div>
 
               <button
                 onClick={() => setSelectedSchool(null)}
                 className="px-4 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-semibold hover:bg-slate-900 transition"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Sekolah */}
+      {schoolToDelete && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Hapus Data Sekolah Permanen?</h3>
+                <p className="text-xs text-slate-500">Tindakan ini tidak dapat dibatalkan.</p>
+              </div>
+            </div>
+
+            <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 text-xs space-y-2 text-slate-700">
+              <div>
+                Anda akan menghapus satuan pendidikan:{' '}
+                <strong className="text-slate-900">{schoolToDelete.name}</strong>{' '}
+                <span className="font-mono text-rose-700">(NPSN: {schoolToDelete.npsn})</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] text-slate-600">
+                <div>
+                  • Siswa: <strong>{tenantStore.getStudents(schoolToDelete.id).length}</strong> peserta
+                </div>
+                <div>
+                  • Kelas/Rombel: <strong>{tenantStore.getClasses(schoolToDelete.id).length}</strong> kelas
+                </div>
+                <div>
+                  • Proktor: <strong>{tenantStore.getProctors(schoolToDelete.id).length}</strong> guru
+                </div>
+                <div>
+                  • Bank Soal & Ujian:{' '}
+                  <strong>
+                    {tenantStore.getQuestionBanks(schoolToDelete.id).length} bank /{' '}
+                    {tenantStore.getExams(schoolToDelete.id).length} ujian
+                  </strong>
+                </div>
+              </div>
+              <p className="text-[11px] text-rose-700 font-medium pt-1">
+                Seluruh akun admin sekolah, proktor, peserta, bank soal, jadwal ujian, dan sesi ujian terkait ikut terhapus.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setSchoolToDelete(null)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteSchool}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Ya, Hapus Permanen</span>
               </button>
             </div>
           </div>

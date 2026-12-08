@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { tkaStore } from '../../../lib/tkaStore';
 import { School, Subject, QuestionBank, Student, Proctor, Profile, UserRole } from '../../../types/database';
 import { TutWuriLogo } from '../../common/TutWuriLogo';
 import {
@@ -101,6 +102,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
   const [schoolStatusFilter, setSchoolStatusFilter] = useState<'all' | 'active' | 'pending' | 'suspended'>('all');
   const [schoolTypeFilter, setSchoolTypeFilter] = useState<'all' | 'negeri' | 'swasta'>('all');
   const [selectedSchoolDetail, setSelectedSchoolDetail] = useState<School | null>(null);
+  const [schoolToDelete, setSchoolToDelete] = useState<School | null>(null);
 
   // Modal Add School
   const [showAddSchoolModal, setShowAddSchoolModal] = useState(false);
@@ -125,6 +127,28 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     const updatedSchools = tenantStore.getSchools();
     setSchools(updatedSchools);
     showToast(`Status ${school.name} berhasil diubah menjadi ${nextStatus.toUpperCase()}`);
+  };
+
+  const handleConfirmDeleteSchool = () => {
+    if (!schoolToDelete) return;
+    const target = schoolToDelete;
+    const summary = tenantStore.deleteSchool(target.id);
+    tkaStore.cleanupSchoolData(target.id);
+
+    setSchools(tenantStore.getSchools());
+    setProfiles(tenantStore.getProfiles());
+    setProctors(tenantStore.getProctors());
+    setStudents(tenantStore.getStudents());
+    if (selectedSchoolDetail?.id === target.id) {
+      setSelectedSchoolDetail(null);
+    }
+    if (selectedUserSchoolId === target.id) {
+      setSelectedUserSchoolId(null);
+    }
+    setSchoolToDelete(null);
+    showToast(
+      `Sekolah ${target.name} (${summary.deletedStudents} siswa, ${summary.deletedProfiles} akun) berhasil dihapus permanen.`
+    );
   };
 
   const handleCreateSchool = (e: React.FormEvent) => {
@@ -870,6 +894,14 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                               }`}
                             >
                               {sch.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              onClick={() => setSchoolToDelete(sch)}
+                              className="px-2 py-1 text-rose-700 border border-rose-200 hover:bg-rose-50 rounded text-[11px] font-medium inline-flex items-center gap-1"
+                              title="Hapus Data Sekolah Permanen"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
                             </button>
                           </td>
                         </tr>
@@ -1724,19 +1756,28 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
               </div>
             </div>
 
-            <div className="flex justify-between items-center pt-2 border-t border-slate-100">
-              <button
-                onClick={() => {
-                  setSelectedUserSchoolId(selectedSchoolDetail.id);
-                  setSelectedUserRole('school_admin');
-                  setUserAccountSearch('');
-                  handleSubTabChange('data_pengguna');
-                  setSelectedSchoolDetail(null);
-                }}
-                className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold border border-blue-200"
-              >
-                Lihat Semua Akun Pengguna
-              </button>
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setSelectedUserSchoolId(selectedSchoolDetail.id);
+                    setSelectedUserRole('school_admin');
+                    setUserAccountSearch('');
+                    handleSubTabChange('data_pengguna');
+                    setSelectedSchoolDetail(null);
+                  }}
+                  className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold border border-blue-200"
+                >
+                  Lihat Semua Akun Pengguna
+                </button>
+                <button
+                  onClick={() => setSchoolToDelete(selectedSchoolDetail)}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus Sekolah</span>
+                </button>
+              </div>
               <button
                 onClick={() => setSelectedSchoolDetail(null)}
                 className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
@@ -2233,6 +2274,62 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
               >
                 Hapus Akun
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 7: KONFIRMASI HAPUS DATA SEKOLAH */}
+      {schoolToDelete && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-slate-800 space-y-4">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Hapus Data Sekolah Permanen?</h3>
+                <p className="text-xs text-slate-500">Tindakan ini tidak dapat dibatalkan.</p>
+              </div>
+            </div>
+            <div className="text-xs text-slate-700 bg-rose-50/70 p-3.5 rounded-xl border border-rose-200 space-y-2">
+              <div>
+                Anda akan menghapus satuan pendidikan <strong>{schoolToDelete.name}</strong> (NPSN:{' '}
+                <span className="font-mono font-bold text-rose-700">{schoolToDelete.npsn}</span>).
+              </div>
+              <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-600">
+                <div>
+                  • Siswa: <strong>{students.filter((st) => st.school_id === schoolToDelete.id).length}</strong> peserta
+                </div>
+                <div>
+                  • Proktor: <strong>{proctors.filter((p) => p.school_id === schoolToDelete.id).length}</strong> guru
+                </div>
+                <div>
+                  • Kelas: <strong>{tenantStore.getClasses(schoolToDelete.id).length}</strong> rombel
+                </div>
+                <div>
+                  • Akun Profil: <strong>{profiles.filter((p) => p.school_id === schoolToDelete.id).length}</strong> akun
+                </div>
+              </div>
+              <p className="text-[11px] text-rose-700 font-medium">
+                Seluruh data pengguna, peserta, rombel, bank soal, ujian, dan sesi terkait sekolah ini akan ikut dihapus.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSchoolToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteSchool}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Ya, Hapus Sekolah</span>
               </button>
             </div>
           </div>

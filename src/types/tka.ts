@@ -155,3 +155,108 @@ export interface AiSchoolUsageRecord {
   count: number;
   lastUsedAt: string;
 }
+
+export interface QuestionCategoryItem {
+  id: string;
+  code: string;
+  name: string;
+  default_type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  description: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CentralQuestionItem {
+  id: string;
+  subject_code: string;
+  subject_name: string;
+  category_id: string;
+  category_name: string;
+  grade_level: number;
+  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  prompt: string;
+  options?: { key: string; text: string; is_correct: boolean }[];
+  category_labels?: string[];
+  category_statements?: { id: string; text: string; correct_category: string }[];
+  explanation?: string;
+  is_published: boolean;
+  created_at: string;
+}
+
+export interface AcademicCalendarEvent {
+  id: string;
+  title: string;
+  category: 'UJIAN' | 'SIMULASI' | 'SINKRONISASI' | 'LIBUR' | 'LAINNYA';
+  start_date: string;
+  end_date: string;
+  description?: string;
+  created_at: string;
+}
+
+export interface SecurityPolicyConfig {
+  enforceFullscreen: boolean;
+  maxTabViolations: number;
+  singleSessionPerStudent: boolean;
+  tokenRotationMinutes: number;
+  minPasswordLength: number;
+  autoSuspendOnRepeatedViolation: boolean;
+  auditRetentionDays: number;
+  updatedAt: string;
+}
+
+export interface SecurityIncidentItem {
+  id: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  category: 'TAB_SWITCH' | 'MULTI_LOGIN' | 'SUSPICIOUS_TOKEN' | 'ACCESS_DENIED' | 'SYSTEM';
+  school_id?: string | null;
+  school_name: string;
+  description: string;
+  status: 'open' | 'investigating' | 'resolved';
+  resolution_note?: string;
+  reported_at: string;
+  resolved_at?: string;
+}
+
+export interface GuideDocumentItem {
+  id: string;
+  title: string;
+  audience: 'Semua' | 'Admin Sekolah' | 'Proktor' | 'Peserta';
+  category: 'SOP Ujian' | 'Teknis Proktor' | 'Panduan Soal & AI' | 'Keamanan';
+  summary: string;
+  steps: string[];
+  updated_at: string;
+}
+
+export interface SystemSettingsConfig {
+  identity: {
+    appName: string;
+    appSubtitle: string;
+    institutionName: string;
+    supportEmail: string;
+    supportPhone: string;
+    academicYear: string;
+    footerText: string;
+  };
+  general: {
+    timezone: 'WIB' | 'WITA' | 'WIT';
+    defaultExamDuration: number;
+    defaultPassingGrade: number;
+    allowSchoolSelfRegistration: boolean;
+    maintenanceMode: boolean;
+  };
+  storage: {
+    autoBackupEnabled: boolean;
+    backupFrequency: 'daily' | 'weekly';
+    retentionDays: number;
+    lastBackupAt: string | null;
+  };
+  notifications: {
+    emailNotifications: boolean;
+    newSchoolRegistrationAlert: boolean;
+    openTicketAlert: boolean;
+    securityIncidentAlert: boolean;
+    aiQuotaWarningPct: number;
+  };
+  updatedAt: string;
+}
+

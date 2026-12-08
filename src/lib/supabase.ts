@@ -725,10 +725,98 @@ class MultiTenantStore {
     }
   }
 
-  deleteSchool(schoolId: string): void {
-    let schools = this.getSchools();
-    schools = schools.filter((s) => s.id !== schoolId);
-    this.set('schools', schools);
+  deleteSchool(schoolId: string): {
+    deletedProfiles: number;
+    deletedClasses: number;
+    deletedStudents: number;
+    deletedProctors: number;
+    deletedBanks: number;
+    deletedExams: number;
+  } {
+    const schools = this.getSchools();
+    const targetSchool = schools.find((s) => s.id === schoolId);
+    this.set(
+      'schools',
+      schools.filter((s) => s.id !== schoolId)
+    );
+
+    // Hapus profil pengguna milik sekolah ini (tetap pertahankan akun Super Admin dengan school_id = null)
+    const allProfiles = this.getProfiles();
+    const deletedProfiles = allProfiles.filter((p) => p.school_id === schoolId).length;
+    this.set(
+      'profiles',
+      allProfiles.filter((p) => p.school_id !== schoolId)
+    );
+
+    const allClasses = this.getClasses();
+    const deletedClasses = allClasses.filter((c) => c.school_id === schoolId).length;
+    this.set(
+      'classes',
+      allClasses.filter((c) => c.school_id !== schoolId)
+    );
+
+    const allStudents = this.getStudents();
+    const deletedStudents = allStudents.filter((s) => s.school_id === schoolId).length;
+    this.set(
+      'students',
+      allStudents.filter((s) => s.school_id !== schoolId)
+    );
+
+    const allProctors = this.getProctors();
+    const deletedProctors = allProctors.filter((p) => p.school_id === schoolId).length;
+    this.set(
+      'proctors',
+      allProctors.filter((p) => p.school_id !== schoolId)
+    );
+
+    const allSubjects = this.getSubjects();
+    this.set(
+      'subjects',
+      allSubjects.filter((s) => s.school_id !== schoolId)
+    );
+
+    const allBanks = this.getQuestionBanks();
+    const deletedBanks = allBanks.filter((b) => b.school_id === schoolId).length;
+    this.set(
+      'question_banks',
+      allBanks.filter((b) => b.school_id !== schoolId)
+    );
+
+    const allQuestions = this.get<Question[]>('questions', INITIAL_QUESTIONS);
+    this.set(
+      'questions',
+      allQuestions.filter((q) => q.school_id !== schoolId)
+    );
+
+    const allExams = this.getExams();
+    const deletedExams = allExams.filter((e) => e.school_id === schoolId).length;
+    this.set(
+      'exams',
+      allExams.filter((e) => e.school_id !== schoolId)
+    );
+
+    const allTokens = this.getTokens();
+    this.set(
+      'tokens',
+      allTokens.filter((t) => t.school_id !== schoolId)
+    );
+
+    const allSessions = this.getSessions();
+    const deletedSessionIds = new Set(
+      allSessions.filter((sess) => sess.school_id === schoolId).map((sess) => sess.id)
+    );
+    this.set(
+      'sessions',
+      allSessions.filter((sess) => sess.school_id !== schoolId)
+    );
+
+    if (deletedSessionIds.size > 0) {
+      const allAnswers = this.getStudentAnswers();
+      this.set(
+        'student_answers',
+        allAnswers.filter((ans) => !deletedSessionIds.has(ans.session_id))
+      );
+    }
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(
@@ -736,6 +824,33 @@ class MultiTenantStore {
         supabase.from('schools').delete().eq('id', toDbUuid(schoolId))
       );
     }
+
+    this.addAuditLog({
+      school_id: null,
+      user_id: SUPER_ADMIN_BOOTSTRAP_ID,
+      user_role: 'super_admin',
+      user_email: 'admin@kemdikbud.edujian.id',
+      action: 'DELETE_SCHOOL',
+      entity_type: 'SCHOOL',
+      entity_id: schoolId,
+      details: {
+        deleted_school_id: schoolId,
+        school_name: targetSchool?.name || schoolId,
+        npsn: targetSchool?.npsn || '-',
+        deleted_students: deletedStudents,
+        deleted_classes: deletedClasses,
+        deleted_profiles: deletedProfiles,
+      },
+    });
+
+    return {
+      deletedProfiles,
+      deletedClasses,
+      deletedStudents,
+      deletedProctors,
+      deletedBanks,
+      deletedExams,
+    };
   }
 
   // Profiles & Users
