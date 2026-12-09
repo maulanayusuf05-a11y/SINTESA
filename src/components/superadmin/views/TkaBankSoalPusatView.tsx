@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
+import { readExamDocumentFile } from '../../../lib/documentParser';
 import { Subject, QuestionBank, Question, School } from '../../../types/database';
 import { QuestionCategoryItem, CentralQuestionItem } from '../../../types/tka';
 import {
@@ -17,7 +18,30 @@ import {
   Send,
   Eye,
   Building2,
+  Sparkles,
+  Upload,
+  Loader2,
+  CheckSquare,
+  RefreshCw,
 } from 'lucide-react';
+
+interface CentralAiDraftItem {
+  tempId: string;
+  selected: boolean;
+  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  prompt: string;
+  explanation: string;
+  options: { key: string; text: string; is_correct: boolean }[];
+  category_labels: string[];
+  category_statements: { id: string; text: string; correct_category: string }[];
+}
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  auto: 'Otomatis (Auto Fallback)',
+  gemini: 'Google Gemini',
+  openai: 'ChatGPT (OpenAI)',
+  workers_ai: 'Cloudflare Workers AI',
+};
 
 interface TkaBankSoalPusatViewProps {
   subTab?: string;
@@ -223,6 +247,279 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const [qPreview, setQPreview] = useState<CentralQuestionItem | null>(null);
   const [distributeModalQ, setDistributeModalQ] = useState<CentralQuestionItem | null>(null);
   const [distTargetBankId, setDistTargetBankId] = useState<string>(schoolsBanks[0]?.id || '');
+
+  // AI Health & Generator State (Pusat)
+  const [aiHealth, setAiHealth] = useState<{
+    loading: boolean;
+    aiConfigured: boolean;
+    geminiConfigured: boolean;
+    geminiModel: string;
+    error?: string;
+  }>({
+    loading: true,
+    aiConfigured: false,
+    geminiConfigured: false,
+    geminiModel: 'gemini-4-hydrogen',
+  });
+
+  const checkAiHealth = async () => {
+    setAiHealth((prev) => ({ ...prev, loading: true, error: undefined }));
+    try {
+      const resp = await fetch('/api/health');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      setAiHealth({
+        loading: false,
+        aiConfigured: Boolean(data?.aiConfigured),
+        geminiConfigured: Boolean(data?.providers?.gemini?.configured),
+        geminiModel: data?.providers?.gemini?.model || 'gemini-4-hydrogen',
+      });
+    } catch (err: any) {
+      setAiHealth((prev) => ({
+        ...prev,
+        loading: false,
+        aiConfigured: false,
+        geminiConfigured: false,
+        error: err?.message || 'Gagal memeriksa status server AI',
+      }));
+    }
+  };
+
+  useEffect(() => {
+    checkAiHealth();
+  }, []);
+
+  const [showAiModal, setShowAiModal] = useState(false);
+  const [aiSubjectCode, setAiSubjectCode] = useState('BIN');
+  const [aiSubjectName, setAiSubjectName] = useState('Bahasa Indonesia');
+  const [aiCategoryId, setAiCategoryId] = useState(categories[0]?.id || '');
+  const [aiGradeLevel, setAiGradeLevel] = useState<number>(6);
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiDifficulty, setAiDifficulty] = useState<'mudah' | 'sedang' | 'sulit' | 'campuran'>('campuran');
+  const [aiPgTunggal, setAiPgTunggal] = useState(3);
+  const [aiPgKompleks, setAiPgKompleks] = useState(1);
+  const [aiPgKategori, setAiPgKategori] = useState(1);
+  const [aiCategoryPreset, setAiCategoryPreset] = useState('Benar|Salah');
+  const [aiExtraInstructions, setAiExtraInstructions] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importFileType, setImportFileType] = useState<'pdf' | 'docx' | 'text' | null>(null);
+  const [importBase64, setImportBase64] = useState('');
+  const [importText, setImportText] = useState('');
+  const [importPdfReading, setImportPdfReading] = useState(false);
+  const [importCategoryPreset, setImportCategoryPreset] = useState('Benar|Salah');
+  const [importNotes, setImportNotes] = useState('');
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const [draftQuestions, setDraftQuestions] = useState<CentralAiDraftItem[]>([]);
+  const [draftEngineInfo, setDraftEngineInfo] = useState('');
+  const [showDraftPreviewModal, setShowDraftPreviewModal] = useState(false);
+  const [editingDraftIdx, setEditingDraftIdx] = useState<number | null>(null);
+
+  const mapAiResponseToCentralDrafts = (rawList: any[]): CentralAiDraftItem[] =>
+    rawList.map((item) => ({
+      tempId: generateUuid(),
+      selected: true,
+      type:
+        item.type === 'pg_kompleks' || item.type === 'pg_kategori'
+          ? item.type
+          : 'pg_tunggal',
+      prompt: String(item.prompt || '').trim(),
+      explanation: String(item.explanation || '').trim(),
+      options: Array.isArray(item.options)
+        ? item.options.map((o: any, idx: number) => ({
+            key: String(o?.option_key || o?.key || String.fromCharCode(65 + idx)),
+            text: String(o?.option_text || o?.text || ''),
+            is_correct: Boolean(o?.is_correct),
+          }))
+        : [],
+      category_labels:
+        Array.isArray(item.category_labels) && item.category_labels.length >= 2
+          ? item.category_labels
+          : ['Benar', 'Salah'],
+      category_statements: Array.isArray(item.category_statements)
+        ? item.category_statements.map((st: any) => ({
+            id: generateUuid(),
+            text: String(st?.text || ''),
+            correct_category: String(st?.correct_category || 'Benar'),
+          }))
+        : [],
+    }));
+
+  const handleGenerateCentralAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiTopic.trim()) return;
+    const total = aiPgTunggal + aiPgKompleks + aiPgKategori;
+    if (total <= 0) {
+      setAiError('Pilih minimal 1 jumlah soal untuk dibuat oleh AI.');
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const currentPolicy = tkaStore.getAiPolicy();
+      const resp = await fetch('/api/ai/generate-questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subjectName: aiSubjectName.trim() || 'Umum',
+          gradeLevel: Number(aiGradeLevel) || 6,
+          topic: aiTopic.trim(),
+          difficulty: aiDifficulty,
+          pgTunggalCount: aiPgTunggal,
+          pgKompleksCount: aiPgKompleks,
+          pgKategoriCount: aiPgKategori,
+          categoryLabels: aiCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
+          extraInstructions: aiExtraInstructions.trim() || undefined,
+          provider: currentPolicy.preferredProvider,
+          autoFallback: currentPolicy.autoFallback,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || 'Gagal membuat soal dengan AI.');
+      }
+      const drafts = mapAiResponseToCentralDrafts(data?.questions || []);
+      if (drafts.length === 0) {
+        throw new Error('AI tidak menghasilkan butir soal. Coba ubah topik atau instruksi.');
+      }
+      setDraftEngineInfo(
+        data?.providerUsed
+          ? `${PROVIDER_DISPLAY_NAMES[data.providerUsed] || data.providerUsed}${
+              data?.modelUsed ? ` (${data.modelUsed})` : ''
+            }`
+          : ''
+      );
+      setDraftQuestions(drafts);
+      setEditingDraftIdx(null);
+      setShowAiModal(false);
+      setShowDraftPreviewModal(true);
+    } catch (err: any) {
+      setAiError(err?.message || 'Terjadi kesalahan saat menghubungi layanan AI.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSelectCentralDoc = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportError(null);
+    setImportPdfReading(true);
+    try {
+      const parsed = await readExamDocumentFile(file);
+      setImportFileName(parsed.fileName);
+      setImportFileType(parsed.fileType);
+      setImportBase64(parsed.base64Data);
+      setImportText(parsed.extractedText);
+    } catch (err: any) {
+      setImportError(err?.message || 'Gagal membaca file dokumen.');
+    } finally {
+      setImportPdfReading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleParseCentralDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importBase64 && !importText.trim()) {
+      setImportError('Unggah file PDF/Word (.docx) atau tempelkan teks soal terlebih dahulu.');
+      return;
+    }
+
+    setImportLoading(true);
+    setImportError(null);
+    try {
+      const currentPolicy = tkaStore.getAiPolicy();
+      const resp = await fetch('/api/ai/parse-document', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: importFileName || 'teks-soal.txt',
+          mimeType: importFileType === 'pdf' ? 'application/pdf' : 'text/plain',
+          base64Data: importBase64 || undefined,
+          extractedText: importText.trim() || undefined,
+          subjectName: aiSubjectName.trim() || undefined,
+          gradeLevel: Number(aiGradeLevel) || 6,
+          defaultCategoryLabels: importCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
+          extraInstructions: importNotes.trim() || undefined,
+          provider: currentPolicy.preferredProvider,
+          autoFallback: currentPolicy.autoFallback,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || 'Gagal mengekstrak soal dari dokumen.');
+      }
+      const drafts = mapAiResponseToCentralDrafts(data?.questions || []);
+      if (drafts.length === 0) {
+        throw new Error('Tidak ada butir soal yang terdeteksi dari dokumen tersebut.');
+      }
+      setDraftEngineInfo(
+        data?.providerUsed
+          ? `${PROVIDER_DISPLAY_NAMES[data.providerUsed] || data.providerUsed}${
+              data?.modelUsed ? ` (${data.modelUsed})` : ''
+            }`
+          : ''
+      );
+      setDraftQuestions(drafts);
+      setEditingDraftIdx(null);
+      setShowImportModal(false);
+      setShowDraftPreviewModal(true);
+    } catch (err: any) {
+      setImportError(err?.message || 'Gagal memproses dokumen.');
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleSaveCentralDrafts = () => {
+    const chosen = draftQuestions.filter((d) => d.selected && d.prompt.trim());
+    if (chosen.length === 0) {
+      showToast('Pilih minimal 1 soal dari draf untuk disimpan.');
+      return;
+    }
+    const cat = categories.find((c) => c.id === aiCategoryId);
+    const now = new Date().toISOString();
+    let latestList = centralQuestions;
+
+    for (let i = chosen.length - 1; i >= 0; i--) {
+      const d = chosen[i];
+      const item: CentralQuestionItem = {
+        id: `cq-${generateUuid().slice(0, 8)}`,
+        subject_code: aiSubjectCode.trim().toUpperCase() || 'UMUM',
+        subject_name: aiSubjectName.trim() || 'Umum',
+        category_id: cat?.id || '',
+        category_name: cat?.name || 'Umum',
+        grade_level: Number(aiGradeLevel) || 6,
+        type: d.type,
+        prompt: d.prompt.trim(),
+        explanation: d.explanation.trim() || undefined,
+        is_published: true,
+        created_at: now,
+        ...(d.type === 'pg_kategori'
+          ? {
+              category_labels: d.category_labels,
+              category_statements: d.category_statements,
+            }
+          : {
+              options: d.options,
+            }),
+      };
+      latestList = tkaStore.saveCentralQuestion(item);
+    }
+
+    setCentralQuestions(latestList);
+    setShowDraftPreviewModal(false);
+    setDraftQuestions([]);
+    setEditingDraftIdx(null);
+    showToast(`${chosen.length} butir soal AI berhasil disimpan ke Bank Soal Pusat.`);
+  };
 
   const handleSaveCentralQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -614,16 +911,84 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               </div>
 
               {poolSource === 'pusat' && (
-                <button
-                  onClick={() => setShowAddQModal(true)}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Buat Soal Pusat</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      setAiError(null);
+                      setShowAiModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Buat Soal AI</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setImportError(null);
+                      setImportFileName('');
+                      setImportFileType(null);
+                      setImportBase64('');
+                      setImportText('');
+                      setShowImportModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import PDF / Word</span>
+                  </button>
+                  <button
+                    onClick={() => setShowAddQModal(true)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Buat Soal Manual</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
+
+          {poolSource === 'pusat' && (
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                aiHealth.loading
+                  ? 'bg-slate-50 border-slate-200 text-slate-600'
+                  : aiHealth.geminiConfigured
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : aiHealth.aiConfigured
+                  ? 'bg-blue-50 border-blue-200 text-blue-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              <div className="flex items-start sm:items-center gap-2">
+                {aiHealth.loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 sm:mt-0" />
+                ) : aiHealth.aiConfigured ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+                )}
+                <span>
+                  {aiHealth.loading
+                    ? 'Memeriksa koneksi mesin AI server...'
+                    : aiHealth.geminiConfigured
+                    ? `Google Gemini (${aiHealth.geminiModel}) terhubung & siap digunakan untuk membuat soal pusat.`
+                    : aiHealth.aiConfigured
+                    ? 'Layanan AI cadangan server terhubung (GEMINI_API_KEY belum terdeteksi).'
+                    : 'GEMINI_API_KEY belum terhubung di server. Tambahkan GEMINI_API_KEY pada panel Settings > Secrets di AI Studio lalu muat ulang aplikasi.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={checkAiHealth}
+                disabled={aiHealth.loading}
+                className="px-2.5 py-1 bg-white/80 hover:bg-white border border-current/20 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+              >
+                <RefreshCw className={`w-3 h-3 ${aiHealth.loading ? 'animate-spin' : ''}`} />
+                <span>Cek Koneksi</span>
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[220px]">
@@ -656,15 +1021,37 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                   Belum ada soal tersimpan di repositori Bank Soal Pusat
                 </p>
                 <p className="text-xs text-slate-500">
-                  Tambahkan butir soal standar (PG Tunggal, PG Kompleks, atau PG Kategori) untuk didistribusikan ke sekolah.
+                  Buat butir soal secara otomatis dengan Gemini AI, import naskah PDF/Word, atau input manual untuk didistribusikan ke sekolah.
                 </p>
-                <button
-                  onClick={() => setShowAddQModal(true)}
-                  className="mt-2 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Buat Soal Pertama</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <button
+                    onClick={() => {
+                      setAiError(null);
+                      setShowAiModal(true);
+                    }}
+                    className="px-3.5 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Buat Soal dengan AI</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setImportError(null);
+                      setShowImportModal(true);
+                    }}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import PDF / Word</span>
+                  </button>
+                  <button
+                    onClick={() => setShowAddQModal(true)}
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Buat Soal Manual</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1347,6 +1734,513 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold"
               >
                 Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BUAT SOAL PUSAT DENGAN AI */}
+      {showAiModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Buat Soal Pusat dengan Gemini AI</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Hasil akan masuk pratinjau sebelum disimpan ke Bank Soal Pusat.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAiModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!aiHealth.loading && !aiHealth.aiConfigured && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>
+                  Server belum mendeteksi <code className="font-mono font-bold">GEMINI_API_KEY</code>. Pastikan Anda sudah menambahkannya di panel <strong>Settings &gt; Secrets</strong> AI Studio.
+                </span>
+              </div>
+            )}
+
+            {aiError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{aiError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleGenerateCentralAi} className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Kode Mapel</label>
+                  <input
+                    type="text"
+                    value={aiSubjectCode}
+                    onChange={(e) => setAiSubjectCode(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-semibold mb-1">Mata Pelajaran *</label>
+                  <input
+                    type="text"
+                    required
+                    value={aiSubjectName}
+                    onChange={(e) => setAiSubjectName(e.target.value)}
+                    placeholder="Contoh: Matematika / IPAS"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Kelas</label>
+                  <select
+                    value={aiGradeLevel}
+                    onChange={(e) => setAiGradeLevel(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {[1, 2, 3, 4, 5, 6].map((g) => (
+                      <option key={g} value={g}>
+                        Kelas {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Kategori Soal Pusat</label>
+                  <select
+                    value={aiCategoryId}
+                    onChange={(e) => setAiCategoryId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Tingkat Kesulitan</label>
+                  <select
+                    value={aiDifficulty}
+                    onChange={(e) => setAiDifficulty(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="campuran">Campuran (LOTS + HOTS)</option>
+                    <option value="mudah">Mudah (Pemahaman Dasar)</option>
+                    <option value="sedang">Sedang (Aplikasi)</option>
+                    <option value="sulit">Sulit / HOTS (Penalaran)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Topik / Materi / Kisi-Kisi *</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Contoh: Pecahan senilai, luas bangun datar, dan soal cerita literasi numerasi"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="font-bold text-slate-700 text-[11px] uppercase tracking-wider">
+                  Komposisi Tipe Soal
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-blue-700 mb-1">PG Tunggal</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiPgTunggal}
+                      onChange={(e) => setAiPgTunggal(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-purple-700 mb-1">PG Kompleks</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiPgKompleks}
+                      onChange={(e) => setAiPgKompleks(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-amber-700 mb-1">PG Kategori</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiPgKategori}
+                      onChange={(e) => setAiPgKategori(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Label PG Kategori</label>
+                  <select
+                    value={aiCategoryPreset}
+                    onChange={(e) => setAiCategoryPreset(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Benar|Salah">Benar / Salah</option>
+                    <option value="Sesuai|Tidak Sesuai">Sesuai / Tidak Sesuai</option>
+                    <option value="Ya|Tidak">Ya / Tidak</option>
+                    <option value="Setuju|Tidak Setuju">Setuju / Tidak Setuju</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Instruksi Tambahan</label>
+                  <input
+                    type="text"
+                    value={aiExtraInstructions}
+                    onChange={(e) => setAiExtraInstructions(e.target.value)}
+                    placeholder="Opsional, misal: sertakan stimulus bacaan"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAiModal(false)}
+                  disabled={aiLoading}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={aiLoading}
+                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg font-bold flex items-center gap-1.5"
+                >
+                  {aiLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Menyusun Soal...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Generate {aiPgTunggal + aiPgKompleks + aiPgKategori} Soal</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: IMPORT PDF / WORD AI PUSAT */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Import Soal Pusat dari PDF / Word</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Gemini AI mengekstrak naskah soal beserta kunci jawabannya otomatis.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {importError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{importError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleParseCentralDoc} className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Kode Mapel</label>
+                  <input
+                    type="text"
+                    value={aiSubjectCode}
+                    onChange={(e) => setAiSubjectCode(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-semibold mb-1">Mata Pelajaran</label>
+                  <input
+                    type="text"
+                    value={aiSubjectName}
+                    onChange={(e) => setAiSubjectName(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Kelas</label>
+                  <select
+                    value={aiGradeLevel}
+                    onChange={(e) => setAiGradeLevel(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {[1, 2, 3, 4, 5, 6].map((g) => (
+                      <option key={g} value={g}>
+                        Kelas {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <label className="block border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 rounded-xl p-4 text-center cursor-pointer transition">
+                <Upload className="w-5 h-5 text-emerald-600 mx-auto mb-1" />
+                <div className="font-bold text-slate-800">
+                  {importPdfReading
+                    ? 'Membaca dokumen...'
+                    : importFileName
+                    ? `File dipilih: ${importFileName}`
+                    : 'Klik untuk pilih file PDF (.pdf) atau Word (.docx)'}
+                </div>
+                <input
+                  type="file"
+                  accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  onChange={handleSelectCentralDoc}
+                  className="hidden"
+                />
+              </label>
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  Pratinjau Teks / Tempel Teks Soal Langsung
+                </label>
+                <textarea
+                  rows={4}
+                  value={importText}
+                  onChange={(e) => {
+                    setImportText(e.target.value);
+                    if (!importFileType) setImportFileType('text');
+                  }}
+                  placeholder="Teks dari file akan muncul di sini, atau tempel langsung naskah soal..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-[11px]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Label Default PG Kategori</label>
+                  <select
+                    value={importCategoryPreset}
+                    onChange={(e) => setImportCategoryPreset(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Benar|Salah">Benar / Salah</option>
+                    <option value="Sesuai|Tidak Sesuai">Sesuai / Tidak Sesuai</option>
+                    <option value="Ya|Tidak">Ya / Tidak</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Catatan Ekstraksi</label>
+                  <input
+                    type="text"
+                    value={importNotes}
+                    onChange={(e) => setImportNotes(e.target.value)}
+                    placeholder="Contoh: Kunci di halaman akhir"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  disabled={importLoading}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={importLoading || (!importBase64 && !importText.trim())}
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-bold flex items-center gap-1.5"
+                >
+                  {importLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Mengekstrak...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Ekstrak &amp; Pratinjau</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PRATINJAU DRAF SOAL AI PUSAT */}
+      {showDraftPreviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full p-6 space-y-4 max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 shrink-0">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-blue-600" />
+                  Pratinjau Draf Soal Pusat ({draftQuestions.filter((d) => d.selected).length}/{draftQuestions.length} dipilih)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {draftEngineInfo ? `Diproses oleh ${draftEngineInfo} · ` : ''}
+                  {aiSubjectName} · Kelas {aiGradeLevel} SD
+                </p>
+              </div>
+              <button
+                onClick={() => setShowDraftPreviewModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+              {draftQuestions.map((d, idx) => {
+                const isEditing = editingDraftIdx === idx;
+                return (
+                  <div
+                    key={d.tempId}
+                    className={`p-4 rounded-xl border space-y-2.5 text-xs ${
+                      d.selected ? 'bg-white border-slate-200' : 'bg-slate-50 border-slate-200 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={d.selected}
+                          onChange={(e) => {
+                            const next = [...draftQuestions];
+                            next[idx] = { ...d, selected: e.target.checked };
+                            setDraftQuestions(next);
+                          }}
+                          className="rounded border-slate-300"
+                        />
+                        <span>Draf #{idx + 1}</span>
+                        <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px]">
+                          {typeLabel(d.type)}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDraftIdx(isEditing ? null : idx)}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold flex items-center gap-1"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>{isEditing ? 'Selesai Edit' : 'Edit Teks'}</span>
+                      </button>
+                    </div>
+
+                    {isEditing ? (
+                      <textarea
+                        rows={3}
+                        value={d.prompt}
+                        onChange={(e) => {
+                          const next = [...draftQuestions];
+                          next[idx] = { ...d, prompt: e.target.value };
+                          setDraftQuestions(next);
+                        }}
+                        className="w-full px-3 py-2 border border-blue-300 rounded-lg"
+                      />
+                    ) : (
+                      <p className="text-slate-800 font-medium whitespace-pre-line">{d.prompt}</p>
+                    )}
+
+                    {d.type === 'pg_kategori' ? (
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg divide-y divide-slate-200">
+                        {d.category_statements.map((st) => (
+                          <div key={st.id} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                            <span>{st.text}</span>
+                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px] shrink-0">
+                              {st.correct_category}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {d.options.map((opt) => (
+                          <div
+                            key={opt.key}
+                            className={`px-2.5 py-1.5 rounded border flex items-center gap-2 ${
+                              opt.is_correct
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                                : 'bg-slate-50 border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <span className="font-mono font-bold">{opt.key}.</span>
+                            <span className="flex-1">{opt.text}</span>
+                            {opt.is_correct && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowDraftPreviewModal(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCentralDrafts}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold"
+              >
+                Simpan {draftQuestions.filter((d) => d.selected).length} Soal ke Bank Soal Pusat
               </button>
             </div>
           </div>

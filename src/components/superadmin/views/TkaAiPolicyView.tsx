@@ -423,7 +423,7 @@ export const TkaAiPolicyView: React.FC = () => {
             <code className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px]">
               OPENAI_API_KEY
             </code>
-            ) dikelola aman melalui Cloudflare Worker Secrets—tidak dimasukkan lewat antarmuka browser.
+            ) dikelola aman melalui <strong>Settings &gt; Secrets</strong> AI Studio atau Cloudflare Worker Secrets—tidak dimasukkan lewat antarmuka browser.
           </span>
         </div>
         {health.checkedAt && (
@@ -440,7 +440,7 @@ export const TkaAiPolicyView: React.FC = () => {
             <strong>Belum ada provider AI aktif terdeteksi di server saat ini.</strong>{' '}
             {health.error
               ? `(${health.error})`
-              : 'Pastikan salah satu dari GEMINI_API_KEY, OPENAI_API_KEY, atau binding [ai] Cloudflare Workers AI sudah terpasang pada Worker/Environment Anda.'}
+              : 'Pastikan GEMINI_API_KEY (atau OPENAI_API_KEY) sudah ditambahkan pada panel Settings > Secrets AI Studio atau Cloudflare Worker Secrets Anda.'}
           </div>
         </div>
       )}

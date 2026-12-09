@@ -1,14 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
+import { readExamDocumentFile } from '../../../lib/documentParser';
 import { useAuth } from '../../../contexts/AuthContext';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
 
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   auto: 'Otomatis (Auto Fallback)',
@@ -16,26 +10,6 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   openai: 'ChatGPT (OpenAI)',
   workers_ai: 'Cloudflare Workers AI',
 };
-
-async function extractTextFromPdf(arrayBuffer: ArrayBuffer): Promise<string> {
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-  const pdfDoc = await loadingTask.promise;
-  const maxPages = Math.min(pdfDoc.numPages, 40);
-  const chunks: string[] = [];
-  for (let i = 1; i <= maxPages; i++) {
-    const page = await pdfDoc.getPage(i);
-    const content = await page.getTextContent();
-    const pageText = (content.items as any[])
-      .map((item) => (typeof item?.str === 'string' ? item.str : ''))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (pageText) {
-      chunks.push(`--- Halaman ${i} ---\n${pageText}`);
-    }
-  }
-  return chunks.join('\n\n').trim();
-}
 import {
   QuestionBank,
   Question,
@@ -64,10 +38,11 @@ import {
   CircleDot,
   KeyRound,
   Calendar,
-  PlayCircle,
   Loader2,
   Search,
   BookOpen,
+  PlayCircle,
+  RefreshCw,
 } from 'lucide-react';
 
 interface SchoolBankSoalViewProps {
@@ -211,6 +186,44 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiQuotaTick, setAiQuotaTick] = useState(0);
+
+  const [aiHealth, setAiHealth] = useState<{
+    loading: boolean;
+    aiConfigured: boolean;
+    geminiConfigured: boolean;
+    geminiModel: string;
+  }>({
+    loading: true,
+    aiConfigured: false,
+    geminiConfigured: false,
+    geminiModel: 'gemini-4-hydrogen',
+  });
+
+  const checkAiHealth = async () => {
+    setAiHealth((prev) => ({ ...prev, loading: true }));
+    try {
+      const resp = await fetch('/api/health');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      setAiHealth({
+        loading: false,
+        aiConfigured: Boolean(data?.aiConfigured),
+        geminiConfigured: Boolean(data?.providers?.gemini?.configured),
+        geminiModel: data?.providers?.gemini?.model || 'gemini-4-hydrogen',
+      });
+    } catch {
+      setAiHealth((prev) => ({
+        ...prev,
+        loading: false,
+        aiConfigured: false,
+        geminiConfigured: false,
+      }));
+    }
+  };
+
+  useEffect(() => {
+    checkAiHealth();
+  }, []);
 
   const aiPolicy = tkaStore.getAiPolicy();
   const aiGenerateStatus = tkaStore.canSchoolUseAi(schoolId, 'generate');
@@ -641,58 +654,19 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setImportError(null);
-    setImportFileName(file.name);
-
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (ext === 'pdf') {
-      if (file.size > 15 * 1024 * 1024) {
-        setImportError('Ukuran file PDF maksimal 15 MB.');
-        return;
-      }
-      setImportFileType('pdf');
-      setImportPdfReading(true);
-      setImportText('');
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuffer);
-        let binary = '';
-        const chunkSize = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunkSize) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-        }
-        setImportBase64(btoa(binary));
-
-        try {
-          const pdfText = await extractTextFromPdf(arrayBuffer.slice(0));
-          setImportText(pdfText);
-        } catch {
-          // Scan/gambar PDF atau tidak memiliki teks terbaca: tetap gunakan base64 untuk Gemini
-          setImportText('');
-        }
-      } catch {
-        setImportError('Gagal membaca file PDF.');
-      } finally {
-        setImportPdfReading(false);
-      }
-    } else if (ext === 'docx') {
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const result = await mammoth.extractRawText({ arrayBuffer });
-        const text = (result.value || '').trim();
-        if (!text) {
-          setImportError('File Word (.docx) kosong atau tidak memiliki teks yang dapat dibaca.');
-          return;
-        }
-        setImportFileType('docx');
-        setImportText(text);
-        setImportBase64('');
-      } catch {
-        setImportError('Gagal membaca file Word (.docx). Pastikan file tidak terenkripsi password.');
-      }
-    } else {
-      setImportError('Format didukung: PDF (.pdf) atau Microsoft Word (.docx).');
+    setImportPdfReading(true);
+    try {
+      const parsed = await readExamDocumentFile(file);
+      setImportFileName(parsed.fileName);
+      setImportFileType(parsed.fileType);
+      setImportBase64(parsed.base64Data);
+      setImportText(parsed.extractedText);
+    } catch (err: any) {
+      setImportError(err?.message || 'Gagal membaca file dokumen.');
+    } finally {
+      setImportPdfReading(false);
+      e.target.value = '';
     }
-    e.target.value = '';
   };
 
   const handleParseDocument = async (e: React.FormEvent) => {
@@ -1222,6 +1196,47 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
               </div>
             </div>
 
+            {/* Live AI Connection Banner */}
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                aiHealth.loading
+                  ? 'bg-slate-50 border-slate-200 text-slate-600'
+                  : aiHealth.geminiConfigured
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : aiHealth.aiConfigured
+                  ? 'bg-blue-50 border-blue-200 text-blue-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              <div className="flex items-start sm:items-center gap-2">
+                {aiHealth.loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 sm:mt-0" />
+                ) : aiHealth.aiConfigured ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+                )}
+                <span>
+                  {aiHealth.loading
+                    ? 'Memeriksa status layanan Gemini AI server...'
+                    : aiHealth.geminiConfigured
+                    ? `Google Gemini (${aiHealth.geminiModel}) terhubung & siap digunakan untuk membuat soal AI.`
+                    : aiHealth.aiConfigured
+                    ? 'Layanan AI cadangan server aktif (GEMINI_API_KEY belum terdeteksi).'
+                    : 'GEMINI_API_KEY belum terhubung di server. Tambahkan GEMINI_API_KEY di panel Settings > Secrets AI Studio lalu muat ulang aplikasi.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={checkAiHealth}
+                disabled={aiHealth.loading}
+                className="px-2.5 py-1 bg-white/80 hover:bg-white border border-current/20 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+              >
+                <RefreshCw className={`w-3 h-3 ${aiHealth.loading ? 'animate-spin' : ''}`} />
+                <span>Cek Koneksi</span>
+              </button>
+            </div>
+
             {/* Filter & Summary Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
@@ -1661,6 +1676,15 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
               </span>
             </div>
 
+            {!aiHealth.loading && !aiHealth.aiConfigured && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>
+                  Server belum mendeteksi <code className="font-mono font-bold">GEMINI_API_KEY</code>. Pastikan kunci sudah disimpan di <strong>Settings &gt; Secrets</strong> AI Studio.
+                </span>
+              </div>
+            )}
+
             {!aiGenerateStatus.allowed && (
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1838,6 +1862,15 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                   : `Kuota: ${aiImportStatus.usedToday} / ${aiImportStatus.limit} hari ini`}
               </span>
             </div>
+
+            {!aiHealth.loading && !aiHealth.aiConfigured && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>
+                  Server belum mendeteksi <code className="font-mono font-bold">GEMINI_API_KEY</code>. Pastikan kunci sudah disimpan di <strong>Settings &gt; Secrets</strong> AI Studio.
+                </span>
+              </div>
+            )}
 
             {!aiImportStatus.allowed && (
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
