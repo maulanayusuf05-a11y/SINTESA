@@ -1142,8 +1142,24 @@ class MultiTenantStore {
 
   deleteStudent(studentId: string): void {
     const list = this.get<Student[]>('students', INITIAL_STUDENTS);
+    const target = list.find((s) => s.id === studentId);
     const filtered = list.filter((s) => s.id !== studentId);
     this.set('students', filtered);
+
+    if (target) {
+      const profiles = this.getProfiles();
+      const nisnLower = target.nisn.trim().toLowerCase();
+      const linked = profiles.filter(
+        (p) =>
+          p.role === 'student' &&
+          ((target.user_id && p.id === target.user_id) ||
+            p.id === target.id ||
+            (p.school_id === target.school_id &&
+              (p.email.toLowerCase() === nisnLower ||
+                p.email.toLowerCase().startsWith(nisnLower + '@'))))
+      );
+      linked.forEach((p) => this.deleteProfile(p.id));
+    }
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(
@@ -1173,10 +1189,32 @@ class MultiTenantStore {
     }
   }
 
+  updateProctor(proctor: Proctor): void {
+    const list = this.get<Proctor[]>('proctors', INITIAL_PROCTORS);
+    const idx = list.findIndex((p) => p.id === proctor.id);
+    if (idx >= 0) {
+      const updated = { ...list[idx], ...proctor };
+      list[idx] = updated;
+      this.set('proctors', list);
+
+      if (isSupabaseConfigured && supabase) {
+        this.runBg(
+          'updateProctor',
+          supabase.from('proctors').upsert(this.toDbProctor(updated), { onConflict: 'id' })
+        );
+      }
+    }
+  }
+
   deleteProctor(proctorId: string): void {
     const list = this.get<Proctor[]>('proctors', INITIAL_PROCTORS);
+    const target = list.find((p) => p.id === proctorId);
     const filtered = list.filter((p) => p.id !== proctorId);
     this.set('proctors', filtered);
+
+    if (target?.user_id) {
+      this.deleteProfile(target.user_id);
+    }
 
     if (isSupabaseConfigured && supabase) {
       this.runBg(

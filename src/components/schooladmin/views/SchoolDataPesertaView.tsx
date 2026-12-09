@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { findStudentProfile, generateAnbkPassword, upsertStudentAccount } from '../../../lib/accountUtils';
 import { Student, School, ClassRoom } from '../../../types/database';
 import { TutWuriLogo } from '../../common/TutWuriLogo';
 import {
@@ -43,9 +44,12 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
     if (subTab) {
       setActiveSubTab(normalizePesertaTab(subTab));
     }
-  }, [subTab]);
+    setStudents(tenantStore.getStudents(schoolId));
+    setProfiles(tenantStore.getProfiles());
+  }, [subTab, schoolId]);
   const school = tenantStore.getSchoolById(schoolId) || tenantStore.getSchools()[0];
   const [students, setStudents] = useState<Student[]>(tenantStore.getStudents(schoolId));
+  const [profiles, setProfiles] = useState(tenantStore.getProfiles());
   const classes = tenantStore.getClasses(schoolId);
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -75,8 +79,10 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
     if (!fullName.trim() || !nisn.trim()) return;
 
     const selectedCls = classes.find((c) => c.id === classId);
+    const initialPassword = generateAnbkPassword(6);
+    const studentId = generateUuid();
     const newStudent: Student = {
-      id: generateUuid(),
+      id: studentId,
       school_id: schoolId,
       class_id: classId,
       class_name: selectedCls?.name || '-',
@@ -89,10 +95,18 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
     };
 
     tenantStore.addStudent(newStudent);
+    const createdAccount = upsertStudentAccount({
+      student: newStudent,
+      school,
+      username: newStudent.nisn,
+      password: initialPassword,
+    });
     setStudents(tenantStore.getStudents(schoolId));
+    setProfiles(tenantStore.getProfiles());
     setShowAddModal(false);
     setFullName('');
     setNisn('');
+    showToast(`Siswa & akun login dibuat: ${createdAccount.email} / ${createdAccount.password}`);
   };
 
   const handleGenerateNumbers = () => {
@@ -142,7 +156,21 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
       birth_date: editBirthDate,
     };
     tenantStore.updateStudent(updated);
+    const existingProfile = findStudentProfile(editingStudent, profiles);
+    if (existingProfile) {
+      const nextUsername =
+        existingProfile.email.toLowerCase() === editingStudent.nisn.trim().toLowerCase()
+          ? updated.nisn.trim().toLowerCase()
+          : existingProfile.email;
+      tenantStore.saveProfile({
+        ...existingProfile,
+        full_name: updated.full_name,
+        email: nextUsername,
+        updated_at: new Date().toISOString(),
+      });
+    }
     setStudents(tenantStore.getStudents(schoolId));
+    setProfiles(tenantStore.getProfiles());
     setEditingStudent(null);
     showToast(`Data peserta "${updated.full_name}" berhasil diperbarui.`);
   };
@@ -151,6 +179,7 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
     if (!studentToDelete) return;
     tenantStore.deleteStudent(studentToDelete.id);
     setStudents(tenantStore.getStudents(schoolId));
+    setProfiles(tenantStore.getProfiles());
     const name = studentToDelete.full_name;
     setStudentToDelete(null);
     showToast(`Peserta "${name}" berhasil dihapus.`);
@@ -387,12 +416,24 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {printingStudent && (
+                  <button
+                    onClick={() => setPrintingStudent(null)}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
+                  >
+                    Tampilkan Semua ({filteredStudents.length})
+                  </button>
+                )}
                 <button
                   onClick={() => window.print()}
                   className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Cetak Semua Kartu ({filteredStudents.length})</span>
+                  <span>
+                    {printingStudent
+                      ? 'Cetak Kartu Ini'
+                      : `Cetak Semua Kartu (${filteredStudents.length})`}
+                  </span>
                 </button>
               </div>
             </div>
@@ -402,7 +443,10 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
               <span className="text-slate-500 font-semibold">Pilih Kelas untuk Dicetak:</span>
               <select
                 value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedClassId(e.target.value);
+                  setPrintingStudent(null);
+                }}
                 className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium"
               >
                 <option value="all">Semua Kelas ({students.length} Siswa)</option>
@@ -416,10 +460,14 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
 
             {/* Grid of Student Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(printingStudent ? [printingStudent] : filteredStudents.slice(0, 4)).map((st, i) => (
+              {(printingStudent ? [printingStudent] : filteredStudents).map((st, i) => {
+                const prof = findStudentProfile(st, profiles);
+                const loginUsername = prof?.email || st.nisn;
+                const loginPassword = prof?.password || 'password123';
+                return (
                 <div
                   key={st.id}
-                  className="bg-white border-2 border-slate-300 rounded-2xl p-4 shadow-sm relative overflow-hidden space-y-3"
+                  className="bg-white border-2 border-slate-300 rounded-2xl p-4 shadow-sm relative overflow-hidden space-y-3 break-inside-avoid"
                 >
                   {/* Card Header with Tut Wuri Logo */}
                   <div className="flex items-center gap-3 pb-2.5 border-b border-slate-200">
@@ -456,19 +504,29 @@ export const SchoolDataPesertaView: React.FC<SchoolDataPesertaViewProps> = ({
 
                     {/* QR Code and Credentials */}
                     <div className="flex flex-col items-center justify-center p-2 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-1">
-                      <QrCode className="w-10 h-10 text-slate-800" />
-                      <div className="text-[9px] font-mono text-slate-500">Kredensial Login</div>
-                      <div className="font-mono font-bold text-xs text-blue-700">P-{st.nisn.slice(-4)}</div>
+                      <QrCode className="w-8 h-8 text-slate-800" />
+                      <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                        Akun Login
+                      </div>
+                      <div className="w-full text-[10px] font-mono bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-800 truncate" title={loginUsername}>
+                        ID: <span className="font-bold text-blue-700">{loginUsername}</span>
+                      </div>
+                      <div className="w-full text-[10px] font-mono bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-800 truncate">
+                        PW: <span className="font-bold text-emerald-700">{loginPassword}</span>
+                      </div>
                     </div>
                   </div>
 
                   {/* Card Footer */}
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
-                    <span>Ruang Ujian Sekolah</span>
+                    <span>
+                      {st.is_active === false ? 'Status: Akun Nonaktif' : 'Ruang Ujian Sekolah'}
+                    </span>
                     <span className="font-semibold text-slate-700">Kepala Sekolah: {school?.principal_name || '-'}</span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

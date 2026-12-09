@@ -37,7 +37,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
   const centerToken = tkaStore.getActiveToken();
   const students = tenantStore.getStudents(schoolId);
   const studentRecord = students.find(
-    (s) => s.id === user?.id || (user?.email && s.nisn === user.email.split('@')[0])
+    (s) =>
+      s.id === user?.id ||
+      (s.user_id && s.user_id === user?.id) ||
+      (user?.email && s.nisn === user.email.split('@')[0])
   );
 
   const availableExams = exams.filter((e) => e.status === 'ongoing' || e.status === 'scheduled');

@@ -55,11 +55,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
 
       case 'proctor':
         return [
-          { id: 'overview', label: 'Beranda Pengawas', icon: LayoutDashboard },
-          { id: 'live_monitoring', label: 'Pemantauan Ujian Live', icon: Eye },
-          { id: 'tokens', label: 'Distribusi Token Ujian', icon: KeyRound },
-          { id: 'attendance', label: 'Presensi & Kehadiran', icon: Users },
-          { id: 'troubleshoot', label: 'Kendala Teknis Siswa', icon: HelpCircle },
+          { id: 'beranda', label: 'Beranda', icon: LayoutDashboard },
+          { id: 'status_peserta', label: 'Status Peserta', icon: Eye },
+          { id: 'daftar_peserta', label: 'Daftar Peserta', icon: Users },
+          { id: 'status_tes', label: 'Status Tes', icon: KeyRound },
+          { id: 'request_reset_login', label: 'Request Reset Login', icon: HelpCircle },
+          { id: 'daftar_login', label: 'Daftar Login', icon: UserCheck },
+          { id: 'kelompok_tes', label: 'Kelompok Tes', icon: BookOpen },
+          { id: 'laporan_pengolahan', label: 'Laporan Pengolahan', icon: FileSpreadsheet },
         ];
 
       case 'student':

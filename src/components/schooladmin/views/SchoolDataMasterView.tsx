@@ -2,8 +2,16 @@ import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
-import { schoolAdminStore, SchoolTeacher } from '../../../lib/schoolAdminStore';
 import { compressLogoImage } from '../../../lib/imageUtils';
+import {
+  generateAnbkPassword,
+  buildStudentInitialPassword,
+  findStudentProfile,
+  findProctorProfile,
+  upsertStudentAccount,
+  suggestProctorUsername,
+  StudentPasswordPolicy,
+} from '../../../lib/accountUtils';
 import { School, Subject, QuestionBank, ClassRoom, Student, Proctor } from '../../../types/database';
 import { TutWuriLogo } from '../../common/TutWuriLogo';
 import {
@@ -22,7 +30,6 @@ import {
   Sparkles,
   Users,
   UserCheck,
-  GraduationCap,
   KeyRound,
   Mail,
   Phone,
@@ -33,6 +40,9 @@ import {
   Upload,
   RotateCcw,
   Download,
+  Eye,
+  EyeOff,
+  Wand2,
 } from 'lucide-react';
 
 interface SchoolDataMasterViewProps {
@@ -45,7 +55,6 @@ const normalizeMasterTab = (t?: string): string => {
   if (t === 'data_kelas' || t === 'classes') return 'data_kelas';
   if (t === 'data_siswa' || t === 'students') return 'data_siswa';
   if (t === 'data_pengawas' || t === 'proctors') return 'data_pengawas';
-  if (t === 'data_guru' || t === 'teachers') return 'data_guru';
   if (t === 'sarpras') return 'sarpras';
   return 'profil_sekolah';
 };
@@ -62,7 +71,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [banks] = useState<QuestionBank[]>(() => tenantStore.getQuestionBanks(schoolId));
   const [students, setStudents] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
   const [proctors, setProctors] = useState<Proctor[]>(() => tenantStore.getProctors(schoolId));
-  const [teachers, setTeachers] = useState<SchoolTeacher[]>(() => schoolAdminStore.getTeachers(schoolId));
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -128,13 +136,16 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [classToDelete, setClassToDelete] = useState<ClassRoom | null>(null);
   const [showDeleteAllClassesConfirm, setShowDeleteAllClassesConfirm] = useState(false);
 
-  // 3. DATA SISWA CRUD STATE
+  // 3. DATA SISWA CRUD & AKUN LOGIN STATE
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [newStudentNisn, setNewStudentNisn] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
   const [newStudentGender, setNewStudentGender] = useState<'L' | 'P'>('L');
   const [newStudentClassId, setNewStudentClassId] = useState(classes[0]?.id || '');
   const [newStudentBirthDate, setNewStudentBirthDate] = useState('2014-05-15');
+  const [newStudentCreateAccount, setNewStudentCreateAccount] = useState(true);
+  const [newStudentUsername, setNewStudentUsername] = useState('');
+  const [newStudentPassword, setNewStudentPassword] = useState(() => generateAnbkPassword(6));
 
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [editStudentNisn, setEditStudentNisn] = useState('');
@@ -142,8 +153,18 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [editStudentGender, setEditStudentGender] = useState<'L' | 'P'>('L');
   const [editStudentClassId, setEditStudentClassId] = useState('');
   const [editStudentBirthDate, setEditStudentBirthDate] = useState('');
+  const [editStudentUsername, setEditStudentUsername] = useState('');
+  const [editStudentPassword, setEditStudentPassword] = useState('');
+  const [editStudentActive, setEditStudentActive] = useState(true);
 
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [showStudentPasswords, setShowStudentPasswords] = useState(false);
+
+  // Bulk Generate Akun Siswa Modal
+  const [showBulkAccountModal, setShowBulkAccountModal] = useState(false);
+  const [bulkAccountScope, setBulkAccountScope] = useState<'missing_only' | 'all_reset'>('missing_only');
+  const [bulkPasswordPolicy, setBulkPasswordPolicy] = useState<StudentPasswordPolicy>('anbk_random');
+  const [bulkFixedPassword, setBulkFixedPassword] = useState('siswa123');
 
   // Import Siswa State
   interface ParsedImportStudent {
@@ -159,29 +180,28 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
   const [importRawText, setImportRawText] = useState('');
   const [importDefaultClassId, setImportDefaultClassId] = useState(classes[0]?.id || '');
   const [importPreview, setImportPreview] = useState<ParsedImportStudent[]>([]);
+  const [importPasswordPolicy, setImportPasswordPolicy] = useState<StudentPasswordPolicy>('anbk_random');
+  const [importFixedPassword, setImportFixedPassword] = useState('siswa123');
 
-  // 4. DATA PENGAWAS STATE
+  // 4. DATA PENGAWAS & AKUN LOGIN STATE
   const [proctorSearch, setProctorSearch] = useState('');
+  const [showProctorPasswords, setShowProctorPasswords] = useState(false);
   const [showProctorModal, setShowProctorModal] = useState(false);
   const [proctorFullName, setProctorFullName] = useState('');
   const [proctorNip, setProctorNip] = useState('');
   const [proctorPhone, setProctorPhone] = useState('');
   const [proctorEmail, setProctorEmail] = useState('');
-  const [proctorPassword, setProctorPassword] = useState('proktor123');
+  const [proctorPassword, setProctorPassword] = useState(() => generateAnbkPassword(6));
   const [proctorCreateLogin, setProctorCreateLogin] = useState(true);
+  const [editingProctor, setEditingProctor] = useState<Proctor | null>(null);
+  const [editProctorName, setEditProctorName] = useState('');
+  const [editProctorNip, setEditProctorNip] = useState('');
+  const [editProctorPhone, setEditProctorPhone] = useState('');
+  const [editProctorEmail, setEditProctorEmail] = useState('');
+  const [editProctorPassword, setEditProctorPassword] = useState('');
+  const [editProctorActive, setEditProctorActive] = useState(true);
   const [proctorToDelete, setProctorToDelete] = useState<Proctor | null>(null);
-
-  // 5. DATA GURU (OPSIONAL) STATE
-  const [teacherSearch, setTeacherSearch] = useState('');
-  const [showTeacherModal, setShowTeacherModal] = useState(false);
-  const [editingTeacher, setEditingTeacher] = useState<SchoolTeacher | null>(null);
-  const [teacherFullName, setTeacherFullName] = useState('');
-  const [teacherNip, setTeacherNip] = useState('');
-  const [teacherSubjectName, setTeacherSubjectName] = useState('');
-  const [teacherPhone, setTeacherPhone] = useState('');
-  const [teacherEmail, setTeacherEmail] = useState('');
-  const [teacherActive, setTeacherActive] = useState(true);
-  const [teacherToDelete, setTeacherToDelete] = useState<SchoolTeacher | null>(null);
+  const [, setProfilesVersion] = useState(0);
 
   // HANDLERS FOR DATA SEKOLAH
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -310,14 +330,19 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     }
   };
 
-  // HANDLERS FOR DATA SISWA
+  // HANDLERS FOR DATA SISWA & AKUN PESERTA
   const handleAddStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStudentNisn.trim() || !newStudentName.trim()) return;
     const targetClass = classes.find((c) => c.id === newStudentClassId) || classes[0];
+    const nowIso = new Date().toISOString();
+    const studentId = generateUuid();
+    const userId = newStudentCreateAccount ? generateUuid() : null;
+
     const newS: Student = {
-      id: generateUuid(),
+      id: studentId,
       school_id: schoolId,
+      user_id: userId,
       class_id: targetClass?.id || '',
       class_name: targetClass?.name || '-',
       nisn: newStudentNisn.trim(),
@@ -325,29 +350,52 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       gender: newStudentGender,
       birth_date: newStudentBirthDate || '2014-05-15',
       is_active: true,
-      created_at: new Date().toISOString(),
+      created_at: nowIso,
     };
     tenantStore.addStudent(newS);
+
+    if (newStudentCreateAccount) {
+      upsertStudentAccount({
+        student: newS,
+        school,
+        username: newStudentUsername.trim() || newS.nisn,
+        password: newStudentPassword.trim() || generateAnbkPassword(6),
+      });
+    }
+
     setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
     setShowAddStudent(false);
     setNewStudentNisn('');
     setNewStudentName('');
-    showToast(`Siswa "${newS.full_name}" berhasil ditambahkan.`);
+    setNewStudentUsername('');
+    setNewStudentPassword(generateAnbkPassword(6));
+    showToast(
+      newStudentCreateAccount
+        ? `Siswa "${newS.full_name}" beserta akun login peserta berhasil ditambahkan.`
+        : `Siswa "${newS.full_name}" berhasil ditambahkan.`
+    );
   };
 
   const handleOpenEditStudent = (s: Student) => {
+    const existingProfile = findStudentProfile(s, tenantStore.getProfiles());
     setEditingStudent(s);
     setEditStudentNisn(s.nisn);
     setEditStudentName(s.full_name);
     setEditStudentGender(s.gender);
     setEditStudentClassId(s.class_id);
     setEditStudentBirthDate(s.birth_date || '2014-05-15');
+    setEditStudentUsername(existingProfile?.email || s.nisn);
+    setEditStudentPassword(existingProfile?.password || generateAnbkPassword(6));
+    setEditStudentActive(s.is_active !== false);
   };
 
   const handleSaveEditStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStudent || !editStudentNisn.trim() || !editStudentName.trim()) return;
-    const targetClass = classes.find((c) => c.id === editStudentClassId) || classes.find((c) => c.id === editingStudent.class_id);
+    const targetClass =
+      classes.find((c) => c.id === editStudentClassId) ||
+      classes.find((c) => c.id === editingStudent.class_id);
     const updated: Student = {
       ...editingStudent,
       nisn: editStudentNisn.trim(),
@@ -356,20 +404,116 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       class_id: editStudentClassId || editingStudent.class_id,
       class_name: targetClass?.name || editingStudent.class_name,
       birth_date: editStudentBirthDate,
+      is_active: editStudentActive,
     };
     tenantStore.updateStudent(updated);
+
+    if (editStudentUsername.trim() || editStudentPassword.trim()) {
+      upsertStudentAccount({
+        student: updated,
+        school,
+        username: editStudentUsername.trim() || updated.nisn,
+        password: editStudentPassword.trim() || generateAnbkPassword(6),
+      });
+    }
+
     setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
     setEditingStudent(null);
-    showToast(`Data siswa "${updated.full_name}" berhasil diperbarui.`);
+    showToast(`Data & akun login "${updated.full_name}" berhasil diperbarui.`);
+  };
+
+  const handleResetStudentPasswordQuick = (s: Student) => {
+    const existingProfile = findStudentProfile(s, tenantStore.getProfiles());
+    const newPass = generateAnbkPassword(6);
+    const saved = upsertStudentAccount({
+      student: s,
+      school,
+      username: existingProfile?.email || s.nisn,
+      password: newPass,
+    });
+    setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
+    showToast(`Password login ${s.full_name} (${saved.email}) direset menjadi: ${newPass}`);
+  };
+
+  const handleConfirmBulkStudentAccounts = (e: React.FormEvent) => {
+    e.preventDefault();
+    const allProfiles = tenantStore.getProfiles();
+    let processedCount = 0;
+
+    students.forEach((st) => {
+      const existing = findStudentProfile(st, allProfiles);
+      if (bulkAccountScope === 'missing_only' && existing) {
+        return;
+      }
+      const nextPass = buildStudentInitialPassword(bulkPasswordPolicy, {
+        birthDate: st.birth_date,
+        fixedPassword: bulkFixedPassword,
+      });
+      upsertStudentAccount({
+        student: st,
+        school,
+        username: existing?.email || st.nisn,
+        password: nextPass,
+      });
+      processedCount += 1;
+    });
+
+    setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
+    setShowBulkAccountModal(false);
+    showToast(
+      processedCount > 0
+        ? `Berhasil memproses ${processedCount} akun login peserta ujian.`
+        : 'Seluruh siswa sudah memiliki akun login aktif.'
+    );
+  };
+
+  const handleExportStudentAccounts = () => {
+    if (filteredMasterStudents.length === 0) {
+      showToast('Belum ada data siswa untuk diekspor.');
+      return;
+    }
+    const allProfiles = tenantStore.getProfiles();
+    const rows = filteredMasterStudents.map((s, idx) => {
+      const prof = findStudentProfile(s, allProfiles);
+      return {
+        No: idx + 1,
+        'Nama Lengkap': s.full_name,
+        'L/P': s.gender,
+        NISN: s.nisn,
+        Kelas: s.class_name || '-',
+        'Username Login': prof?.email || s.nisn,
+        Password: prof?.password || '(Belum dibuat - default: password123)',
+        'Status Akun': s.is_active !== false ? 'Aktif' : 'Nonaktif',
+      };
+    });
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 28 },
+      { wch: 6 },
+      { wch: 15 },
+      { wch: 14 },
+      { wch: 24 },
+      { wch: 16 },
+      { wch: 12 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Akun Peserta');
+    XLSX.writeFile(wb, `Akun_Peserta_${school?.npsn || 'sekolah'}.xlsx`);
+    showToast(`Berhasil mengekspor ${rows.length} akun peserta ujian.`);
   };
 
   const handleConfirmDeleteStudent = () => {
     if (!studentToDelete) return;
     tenantStore.deleteStudent(studentToDelete.id);
     setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
     const name = studentToDelete.full_name;
     setStudentToDelete(null);
-    showToast(`Siswa "${name}" telah dihapus.`);
+    showToast(`Siswa "${name}" dan akun loginnya telah dihapus.`);
   };
 
   // HANDLERS FOR IMPORT SISWA
@@ -521,10 +665,13 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     const validRows = importPreview.filter((r) => r.status === 'valid');
     if (validRows.length === 0) return;
 
+    const nowIso = new Date().toISOString();
     validRows.forEach((row) => {
+      const userId = generateUuid();
       const newS: Student = {
         id: generateUuid(),
         school_id: schoolId,
+        user_id: userId,
         class_id: row.class_id,
         class_name: row.class_name,
         nisn: row.nisn,
@@ -532,16 +679,27 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
         gender: row.gender,
         birth_date: '2014-05-15',
         is_active: true,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       };
       tenantStore.addStudent(newS);
+      const initialPass = buildStudentInitialPassword(importPasswordPolicy, {
+        birthDate: newS.birth_date,
+        fixedPassword: importFixedPassword,
+      });
+      upsertStudentAccount({
+        student: newS,
+        school,
+        username: newS.nisn,
+        password: initialPass,
+      });
     });
 
     setStudents(tenantStore.getStudents(schoolId));
+    setProfilesVersion((v) => v + 1);
     setShowImportModal(false);
     setImportRawText('');
     setImportPreview([]);
-    showToast(`${validRows.length} siswa berhasil diimpor ke Data Siswa.`);
+    showToast(`${validRows.length} siswa beserta akun login peserta berhasil diimpor.`);
   };
 
   // HANDLERS FOR DATA PENGAWAS
@@ -553,7 +711,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     const newProctor: Proctor = {
       id: generateUuid(),
       school_id: schoolId,
-      user_id: userId,
+      user_id: proctorCreateLogin ? userId : '',
       nip: proctorNip.trim() || undefined,
       full_name: proctorFullName.trim(),
       phone: proctorPhone.trim() || undefined,
@@ -562,28 +720,116 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     };
     tenantStore.addProctor(newProctor);
 
-    if (proctorCreateLogin && proctorEmail.trim()) {
+    const loginIdentifier =
+      proctorEmail.trim() || suggestProctorUsername(school, proctors.length);
+    if (proctorCreateLogin && loginIdentifier) {
       tenantStore.saveProfile({
         id: userId,
         school_id: schoolId,
         full_name: proctorFullName.trim(),
-        email: proctorEmail.trim().toLowerCase(),
+        email: loginIdentifier.toLowerCase(),
         phone: proctorPhone.trim() || undefined,
         role: 'proctor',
-        password: proctorPassword.trim() || 'proktor123',
+        password: proctorPassword.trim() || generateAnbkPassword(6),
         created_at: nowIso,
         updated_at: nowIso,
       });
     }
 
     setProctors(tenantStore.getProctors(schoolId));
+    setProfilesVersion((v) => v + 1);
     setShowProctorModal(false);
     setProctorFullName('');
     setProctorNip('');
     setProctorPhone('');
     setProctorEmail('');
-    setProctorPassword('proktor123');
+    setProctorPassword(generateAnbkPassword(6));
     showToast(`Pengawas "${newProctor.full_name}" berhasil ditambahkan.`);
+  };
+
+  const handleOpenEditProctor = (p: Proctor) => {
+    const loginProfile = findProctorProfile(p, tenantStore.getProfiles());
+    setEditingProctor(p);
+    setEditProctorName(p.full_name);
+    setEditProctorNip(p.nip || '');
+    setEditProctorPhone(p.phone || '');
+    setEditProctorEmail(
+      loginProfile?.email || suggestProctorUsername(school, proctors.length)
+    );
+    setEditProctorPassword(loginProfile?.password || generateAnbkPassword(6));
+    setEditProctorActive(p.is_active !== false);
+  };
+
+  const handleSaveEditProctor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProctor || !editProctorName.trim()) return;
+
+    const nowIso = new Date().toISOString();
+    const existingProfile = findProctorProfile(editingProctor, tenantStore.getProfiles());
+    const userId = existingProfile?.id || editingProctor.user_id || generateUuid();
+
+    const updatedProctor: Proctor = {
+      ...editingProctor,
+      user_id: editProctorEmail.trim() ? userId : editingProctor.user_id,
+      full_name: editProctorName.trim(),
+      nip: editProctorNip.trim() || undefined,
+      phone: editProctorPhone.trim() || undefined,
+      is_active: editProctorActive,
+    };
+    tenantStore.updateProctor(updatedProctor);
+
+    if (editProctorEmail.trim()) {
+      tenantStore.saveProfile({
+        id: userId,
+        school_id: schoolId,
+        full_name: updatedProctor.full_name,
+        email: editProctorEmail.trim().toLowerCase(),
+        phone: updatedProctor.phone,
+        role: 'proctor',
+        password: editProctorPassword.trim() || existingProfile?.password || generateAnbkPassword(6),
+        created_at: existingProfile?.created_at || nowIso,
+        updated_at: nowIso,
+      });
+    }
+
+    setProctors(tenantStore.getProctors(schoolId));
+    setProfilesVersion((v) => v + 1);
+    setEditingProctor(null);
+    showToast(`Data & akun login pengawas "${updatedProctor.full_name}" berhasil diperbarui.`);
+  };
+
+  const handleExportProctorAccounts = () => {
+    if (filteredProctors.length === 0) {
+      showToast('Belum ada data pengawas untuk diekspor.');
+      return;
+    }
+    const allProfiles = tenantStore.getProfiles();
+    const rows = filteredProctors.map((p, idx) => {
+      const prof = findProctorProfile(p, allProfiles);
+      return {
+        No: idx + 1,
+        'Nama Pengawas / Proktor': p.full_name,
+        NIP: p.nip || '-',
+        'Username / ID Login': prof?.email || '(Belum dibuat)',
+        Password: prof?.password || '-',
+        Telepon: p.phone || '-',
+        Status: p.is_active ? 'Aktif' : 'Nonaktif',
+      };
+    });
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 28 },
+      { wch: 18 },
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 10 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Akun Pengawas');
+    XLSX.writeFile(wb, `Akun_Pengawas_${school?.npsn || 'sekolah'}.xlsx`);
+    showToast(`Berhasil mengekspor ${rows.length} akun pengawas.`);
   };
 
   const handleConfirmDeleteProctor = () => {
@@ -591,63 +837,9 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     const name = proctorToDelete.full_name;
     tenantStore.deleteProctor(proctorToDelete.id);
     setProctors(tenantStore.getProctors(schoolId));
+    setProfilesVersion((v) => v + 1);
     setProctorToDelete(null);
-    showToast(`Data pengawas "${name}" telah dihapus.`);
-  };
-
-  // HANDLERS FOR DATA GURU (OPSIONAL)
-  const handleOpenAddTeacher = () => {
-    setEditingTeacher(null);
-    setTeacherFullName('');
-    setTeacherNip('');
-    setTeacherSubjectName(subjects[0]?.name || '');
-    setTeacherPhone('');
-    setTeacherEmail('');
-    setTeacherActive(true);
-    setShowTeacherModal(true);
-  };
-
-  const handleOpenEditTeacher = (t: SchoolTeacher) => {
-    setEditingTeacher(t);
-    setTeacherFullName(t.full_name);
-    setTeacherNip(t.nip || '');
-    setTeacherSubjectName(t.subject_name || '');
-    setTeacherPhone(t.phone || '');
-    setTeacherEmail(t.email || '');
-    setTeacherActive(t.is_active);
-    setShowTeacherModal(true);
-  };
-
-  const handleSaveTeacher = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!teacherFullName.trim()) return;
-    const saved = schoolAdminStore.saveTeacher({
-      id: editingTeacher?.id,
-      school_id: schoolId,
-      full_name: teacherFullName.trim(),
-      nip: teacherNip.trim() || undefined,
-      subject_name: teacherSubjectName.trim() || undefined,
-      phone: teacherPhone.trim() || undefined,
-      email: teacherEmail.trim() || undefined,
-      is_active: teacherActive,
-    });
-    setTeachers(schoolAdminStore.getTeachers(schoolId));
-    setShowTeacherModal(false);
-    setEditingTeacher(null);
-    showToast(
-      editingTeacher
-        ? `Data guru "${saved.full_name}" diperbarui.`
-        : `Data guru "${saved.full_name}" berhasil ditambahkan.`
-    );
-  };
-
-  const handleConfirmDeleteTeacher = () => {
-    if (!teacherToDelete) return;
-    const name = teacherToDelete.full_name;
-    schoolAdminStore.deleteTeacher(teacherToDelete.id);
-    setTeachers(schoolAdminStore.getTeachers(schoolId));
-    setTeacherToDelete(null);
-    showToast(`Data guru "${name}" telah dihapus.`);
+    showToast(`Data & akun pengawas "${name}" telah dihapus.`);
   };
 
   const filteredProctors = proctors.filter((p) => {
@@ -656,15 +848,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       p.full_name.toLowerCase().includes(q) ||
       (p.nip || '').toLowerCase().includes(q) ||
       (p.phone || '').toLowerCase().includes(q)
-    );
-  });
-
-  const filteredTeachers = teachers.filter((t) => {
-    const q = teacherSearch.toLowerCase();
-    return (
-      t.full_name.toLowerCase().includes(q) ||
-      (t.nip || '').toLowerCase().includes(q) ||
-      (t.subject_name || '').toLowerCase().includes(q)
     );
   });
 
@@ -691,11 +874,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 <UserCheck className="w-5 h-5 text-blue-400" />
                 <span>Data Pengawas & Proktor Ujian • {school?.name}</span>
               </>
-            ) : activeSubTab === 'data_guru' ? (
-              <>
-                <GraduationCap className="w-5 h-5 text-blue-400" />
-                <span>Data Guru (Opsional) • {school?.name}</span>
-              </>
             ) : (
               <>
                 <Building2 className="w-5 h-5 text-blue-400" />
@@ -710,8 +888,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
               ? `Daftar master seluruh peserta didik terdaftar pada satuan pendidikan ${school?.name}.`
               : activeSubTab === 'data_pengawas'
               ? `Kelola daftar guru pengawas dan proktor ruang ujian beserta akun login ruang tes di ${school?.name}.`
-              : activeSubTab === 'data_guru'
-              ? `Data guru mata pelajaran dan wali kelas (opsional) sebagai referensi bank soal & administrasi ${school?.name}.`
               : `Informasi dan identitas resmi ${school?.name} yang terdaftar di sistem asesmen nasional SINTESA.`}
           </p>
         </div>
@@ -1040,23 +1216,39 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
         </div>
       )}
 
-      {/* 3. SUBTAB: DATA SISWA (Master Siswa) */}
+      {/* 3. SUBTAB: DATA SISWA (Master Siswa & Akun Peserta) */}
       {(activeSubTab === 'data_siswa' || activeSubTab === 'students') && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                Data Master Siswa Terdaftar • {school?.name}
+                Data Siswa &amp; Akun Peserta Ujian • {school?.name}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daftar lengkap seluruh peserta didik aktif di satuan pendidikan ini
+                Kelola biodata siswa, pembuatan akun login otomatis/massal, serta reset password peserta ujian
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold">
                 Total {students.length} Siswa
               </span>
+              <button
+                type="button"
+                onClick={() => setShowBulkAccountModal(true)}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>Generate Akun Massal</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportStudentAccounts}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Ekspor Akun (.xlsx)</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1066,7 +1258,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   setImportPreview([]);
                   setShowImportModal(true);
                 }}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Import Siswa</span>
@@ -1075,9 +1267,12 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 type="button"
                 onClick={() => {
                   setNewStudentClassId(classes[0]?.id || '');
+                  setNewStudentUsername('');
+                  setNewStudentPassword(generateAnbkPassword(6));
+                  setNewStudentCreateAccount(true);
                   setShowAddStudent(true);
                 }}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Tambah Siswa</span>
@@ -1109,6 +1304,18 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setShowStudentPasswords((prev) => !prev)}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+            >
+              {showStudentPasswords ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+              <span>{showStudentPasswords ? 'Sembunyikan Sandi' : 'Lihat Sandi'}</span>
+            </button>
           </div>
 
           {/* Tabel Data Siswa */}
@@ -1121,60 +1328,105 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   <th className="py-2.5 px-3 text-center">L/P</th>
                   <th className="py-2.5 px-3">NISN</th>
                   <th className="py-2.5 px-3">Kelas</th>
-                  <th className="py-2.5 px-3 text-center w-24">Aksi</th>
+                  <th className="py-2.5 px-3">Akun Login (Username / Sandi)</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center w-28">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-sans">
                 {filteredMasterStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
                       Tidak ada data siswa yang cocok dengan kriteria pencarian.
                     </td>
                   </tr>
                 ) : (
-                  filteredMasterStudents.map((s, idx) => (
-                    <tr key={s.id} className="hover:bg-slate-50/80 transition">
-                      <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
-                      <td className="py-2.5 px-3 font-bold text-slate-800">{s.full_name}</td>
-                      <td className="py-2.5 px-3 text-center font-bold">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] ${
-                            s.gender === 'L'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-pink-100 text-pink-800'
-                          }`}
-                        >
-                          {s.gender}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-blue-700">{s.nisn}</td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        <span className="px-2 py-0.5 bg-slate-100 rounded text-[11px] font-medium">
-                          {s.class_name}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditStudent(s)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-100/70 rounded-lg transition"
-                            title="Edit Data Siswa"
+                  filteredMasterStudents.map((s, idx) => {
+                    const studentProfile = findStudentProfile(s, profiles);
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/80 transition">
+                        <td className="py-2.5 px-3 text-slate-400 font-mono tabular-nums">{idx + 1}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-800">{s.full_name}</td>
+                        <td className="py-2.5 px-3 text-center font-bold">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[10px] ${
+                              s.gender === 'L'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-pink-100 text-pink-800'
+                            }`}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setStudentToDelete(s)}
-                            className="p-1.5 text-rose-600 hover:bg-rose-100/70 rounded-lg transition"
-                            title="Hapus Siswa"
+                            {s.gender}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-blue-700 tabular-nums">
+                          {s.nisn}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          <span className="px-2 py-0.5 bg-slate-100 rounded text-[11px] font-medium">
+                            {s.class_name}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          {studentProfile ? (
+                            <div className="space-y-0.5">
+                              <div className="font-bold text-slate-800 text-[11px]">
+                                {studentProfile.email}
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                Sandi:{' '}
+                                <span className="font-bold text-indigo-700">
+                                  {showStudentPasswords
+                                    ? studentProfile.password || '-'
+                                    : '••••••'}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-amber-700 font-sans font-medium">
+                              Belum dibuat (default: password123)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`text-[11px] font-bold ${
+                              s.is_active !== false ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            {s.is_active !== false ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleResetStudentPasswordQuick(s)}
+                              className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg transition"
+                              title="Buat / Reset Password Acak"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditStudent(s)}
+                              className="p-1.5 text-blue-600 hover:bg-blue-100/70 rounded-lg transition"
+                              title="Edit Data & Akun Siswa"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStudentToDelete(s)}
+                              className="p-1.5 text-rose-600 hover:bg-rose-100/70 rounded-lg transition"
+                              title="Hapus Siswa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1330,31 +1582,60 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-blue-600" />
-                Data Pengawas & Proktor Ruang ({filteredProctors.length} Orang)
+                Data Pengawas &amp; Proktor Ruang ({filteredProctors.length} Orang)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daftar pengawas dan proktor yang bertugas mengawasi jalannya ujian pada {school?.name}
+                Buat, ubah, dan reset akun login pengawas/proktor ruang ujian pada {school?.name}
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportProctorAccounts}
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Ekspor Akun (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProctorEmail(suggestProctorUsername(school, proctors.length));
+                  setProctorPassword(generateAnbkPassword(6));
+                  setProctorCreateLogin(true);
+                  setShowProctorModal(true);
+                }}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Pengawas</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5 text-xs">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Cari nama pengawas, NIP, atau nomor HP..."
+                value={proctorSearch}
+                onChange={(e) => setProctorSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white"
+              />
             </div>
             <button
               type="button"
-              onClick={() => setShowProctorModal(true)}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+              onClick={() => setShowProctorPasswords((prev) => !prev)}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Pengawas</span>
+              {showProctorPasswords ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+              <span>{showProctorPasswords ? 'Sembunyikan Sandi' : 'Lihat Sandi'}</span>
             </button>
-          </div>
-
-          <div className="relative text-xs">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Cari nama pengawas, NIP, atau nomor HP..."
-              value={proctorSearch}
-              onChange={(e) => setProctorSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white"
-            />
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -1364,7 +1645,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   <th className="py-2.5 px-3">No</th>
                   <th className="py-2.5 px-3">Nama Pengawas / Proktor</th>
                   <th className="py-2.5 px-3">NIP</th>
-                  <th className="py-2.5 px-3">Akun Login</th>
+                  <th className="py-2.5 px-3">Akun Login (Username &amp; Sandi)</th>
                   <th className="py-2.5 px-3">Telepon</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-center">Aksi</th>
@@ -1379,145 +1660,68 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   </tr>
                 ) : (
                   filteredProctors.map((p, idx) => {
-                    const loginProfile = profiles.find((pr) => pr.id === p.user_id);
+                    const loginProfile = findProctorProfile(p, profiles);
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/80">
-                        <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                        <td className="py-2.5 px-3 text-slate-400 font-mono tabular-nums">{idx + 1}</td>
                         <td className="py-2.5 px-3 font-bold text-slate-900">{p.full_name}</td>
                         <td className="py-2.5 px-3 font-mono text-slate-600">{p.nip || '-'}</td>
-                        <td className="py-2.5 px-3 font-mono text-blue-700">
-                          {loginProfile ? loginProfile.email : <span className="text-slate-400">Belum ada akun</span>}
+                        <td className="py-2.5 px-3 font-mono">
+                          {loginProfile ? (
+                            <div className="space-y-0.5">
+                              <div className="font-bold text-blue-700">{loginProfile.email}</div>
+                              <div className="text-[11px] text-slate-600">
+                                Sandi:{' '}
+                                <span className="font-bold text-indigo-700">
+                                  {showProctorPasswords
+                                    ? loginProfile.password || '-'
+                                    : '••••••'}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditProctor(p)}
+                              className="text-amber-700 hover:underline font-sans font-semibold"
+                            >
+                              + Buat Akun Login
+                            </button>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">{p.phone || '-'}</td>
                         <td className="py-2.5 px-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              p.is_active
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            className={`text-[11px] font-bold ${
+                              p.is_active ? 'text-emerald-700' : 'text-slate-500'
                             }`}
                           >
                             {p.is_active ? 'Aktif' : 'Nonaktif'}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => setProctorToDelete(p)}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title="Hapus Pengawas"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditProctor(p)}
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                              title="Edit Pengawas & Reset Password"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setProctorToDelete(p)}
+                              className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                              title="Hapus Pengawas"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
                   })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 6. SUBTAB: DATA GURU (OPSIONAL) */}
-      {activeSubTab === 'data_guru' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-blue-600" />
-                Data Guru Sekolah — Opsional ({filteredTeachers.length} Guru)
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Daftar pendidik atau guru mata pelajaran untuk kebutuhan referensi penyusun soal dan wali kelas di {school?.name}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleOpenAddTeacher}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Data Guru</span>
-            </button>
-          </div>
-
-          <div className="relative text-xs">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Cari nama guru, NIP, atau mata pelajaran..."
-              value={teacherSearch}
-              onChange={(e) => setTeacherSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white"
-            />
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-3">No</th>
-                  <th className="py-2.5 px-3">Nama Guru</th>
-                  <th className="py-2.5 px-3">NIP</th>
-                  <th className="py-2.5 px-3">Mata Pelajaran / Tugas</th>
-                  <th className="py-2.5 px-3">Kontak</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredTeachers.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
-                      Belum ada data guru yang ditambahkan (opsional). Klik <strong>Tambah Data Guru</strong> jika ingin mencatat pendidik sekolah.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTeachers.map((t, idx) => (
-                    <tr key={t.id} className="hover:bg-slate-50/80">
-                      <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
-                      <td className="py-2.5 px-3 font-bold text-slate-900">{t.full_name}</td>
-                      <td className="py-2.5 px-3 font-mono text-slate-600">{t.nip || '-'}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{t.subject_name || '-'}</td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        <div>{t.phone || '-'}</div>
-                        {t.email && <div className="text-[10px] text-slate-400">{t.email}</div>}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            t.is_active
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}
-                        >
-                          {t.is_active ? 'Aktif' : 'Nonaktif'}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditTeacher(t)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                            title="Edit Guru"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTeacherToDelete(t)}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title="Hapus Guru"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
                 )}
               </tbody>
             </table>
@@ -1761,11 +1965,11 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       {/* Modal Tambah Siswa */}
       {showAddStudent && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Plus className="w-4 h-4 text-blue-600" />
-                Tambah Siswa Baru di {school?.name}
+                Tambah Siswa &amp; Akun Peserta • {school?.name}
               </h3>
               <button
                 type="button"
@@ -1839,6 +2043,53 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 />
               </div>
 
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={newStudentCreateAccount}
+                    onChange={(e) => setNewStudentCreateAccount(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span>Otomatis Buat Akun Login Peserta Ujian</span>
+                </label>
+                {newStudentCreateAccount && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <label className="block text-slate-600 font-medium mb-1">
+                        Username Login (Kosong = NISN)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={newStudentNisn || 'NISN siswa'}
+                        value={newStudentUsername}
+                        onChange={(e) => setNewStudentUsername(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-slate-600 font-medium">Password Awal</label>
+                        <button
+                          type="button"
+                          onClick={() => setNewStudentPassword(generateAnbkPassword(6))}
+                          className="text-[11px] font-bold text-blue-600 hover:underline"
+                        >
+                          Acak Sandi
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        required={newStudentCreateAccount}
+                        value={newStudentPassword}
+                        onChange={(e) => setNewStudentPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1851,7 +2102,7 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   type="submit"
                   className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
                 >
-                  Simpan Siswa
+                  Simpan Siswa &amp; Akun
                 </button>
               </div>
             </form>
@@ -1859,14 +2110,14 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
         </div>
       )}
 
-      {/* Modal Edit Siswa */}
+      {/* Modal Edit Siswa & Akun */}
       {editingStudent && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-blue-600" />
-                Edit Data Siswa • {editingStudent.full_name}
+                Edit Data &amp; Akun Siswa • {editingStudent.full_name}
               </h3>
               <button
                 type="button"
@@ -1936,6 +2187,49 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   onChange={(e) => setEditStudentBirthDate(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
                 />
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">Kredensial Akun Login Peserta</span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editStudentActive}
+                      onChange={(e) => setEditStudentActive(e.target.checked)}
+                    />
+                    <span>Akun Aktif</span>
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-600 font-medium mb-1">Username Login</label>
+                    <input
+                      type="text"
+                      value={editStudentUsername}
+                      onChange={(e) => setEditStudentUsername(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-600 font-medium">Kata Sandi</label>
+                      <button
+                        type="button"
+                        onClick={() => setEditStudentPassword(generateAnbkPassword(6))}
+                        className="text-[11px] font-bold text-blue-600 hover:underline"
+                      >
+                        Acak Baru
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={editStudentPassword}
+                      onChange={(e) => setEditStudentPassword(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -2058,6 +2352,39 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-blue-50/60 p-3.5 rounded-xl border border-blue-200">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  3. Kebijakan Password Akun Peserta Otomatis
+                </label>
+                <select
+                  value={importPasswordPolicy}
+                  onChange={(e) =>
+                    setImportPasswordPolicy(e.target.value as StudentPasswordPolicy)
+                  }
+                  className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-medium"
+                >
+                  <option value="anbk_random">Password Acak 6 Karakter (Gaya ANBK)</option>
+                  <option value="birth_date">Tanggal Lahir (DDMMYYYY)</option>
+                  <option value="fixed">Kata Sandi Awal Seragam</option>
+                </select>
+              </div>
+              {importPasswordPolicy === 'fixed' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Kata Sandi Awal Seragam
+                  </label>
+                  <input
+                    type="text"
+                    value={importFixedPassword}
+                    onChange={(e) => setImportFixedPassword(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                    placeholder="Contoh: siswa123"
+                  />
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="font-semibold text-slate-700">
@@ -2149,10 +2476,100 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>
-                  Import {importPreview.filter((r) => r.status === 'valid').length} Siswa Valid
+                  Import {importPreview.filter((r) => r.status === 'valid').length} Siswa &amp; Buat Akun
                 </span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Generate Akun Massal Siswa */}
+      {showBulkAccountModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Wand2 className="w-4 h-4 text-indigo-600" />
+                Generate Akun Peserta Ujian Massal
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBulkAccountModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmBulkStudentAccounts} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Cakupan Peserta</label>
+                <select
+                  value={bulkAccountScope}
+                  onChange={(e) =>
+                    setBulkAccountScope(e.target.value as 'missing_only' | 'all_reset')
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                >
+                  <option value="missing_only">
+                    Hanya Siswa yang Belum Memiliki Akun Login
+                  </option>
+                  <option value="all_reset">
+                    Seluruh Siswa ({students.length} Siswa — Perbarui / Reset Password Massal)
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Pola Password</label>
+                <select
+                  value={bulkPasswordPolicy}
+                  onChange={(e) =>
+                    setBulkPasswordPolicy(e.target.value as StudentPasswordPolicy)
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                >
+                  <option value="anbk_random">Password Acak 6 Karakter (Gaya ANBK)</option>
+                  <option value="birth_date">Tanggal Lahir (DDMMYYYY)</option>
+                  <option value="fixed">Kata Sandi Seragam Awal</option>
+                </select>
+              </div>
+
+              {bulkPasswordPolicy === 'fixed' && (
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Kata Sandi Awal Seragam
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bulkFixedPassword}
+                    onChange={(e) => setBulkFixedPassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
+                Username login siswa menggunakan NISN (atau username yang sudah ada) agar siswa dapat langsung login pada halaman masuk SINTESA.
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBulkAccountModal(false)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold shadow-xs"
+                >
+                  Generate Akun Sekarang
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2222,18 +2639,38 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 {proctorCreateLogin && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <div>
-                      <label className="block text-slate-600 font-medium mb-1">Email / Username *</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-slate-600 font-medium">ID Proktor / Email *</label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProctorEmail(suggestProctorUsername(school, proctors.length))
+                          }
+                          className="text-[11px] font-bold text-blue-600 hover:underline"
+                        >
+                          Auto ID
+                        </button>
+                      </div>
                       <input
                         type="text"
                         required={proctorCreateLogin}
-                        placeholder="proktor1@sekolah.sch.id"
+                        placeholder="PRK-... atau email"
                         value={proctorEmail}
                         onChange={(e) => setProctorEmail(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-600 font-medium mb-1">Kata Sandi Awal *</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-slate-600 font-medium">Kata Sandi Awal *</label>
+                        <button
+                          type="button"
+                          onClick={() => setProctorPassword(generateAnbkPassword(6))}
+                          className="text-[11px] font-bold text-blue-600 hover:underline"
+                        >
+                          Acak Sandi
+                        </button>
+                      </div>
                       <input
                         type="text"
                         required={proctorCreateLogin}
@@ -2259,6 +2696,122 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                   className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
                 >
                   Simpan Pengawas
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Edit Pengawas & Kelola Akun */}
+      {editingProctor && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-blue-600" />
+                Edit Pengawas &amp; Akun Login
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingProctor(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditProctor} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  required
+                  value={editProctorName}
+                  onChange={(e) => setEditProctorName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">NIP</label>
+                  <input
+                    type="text"
+                    value={editProctorNip}
+                    onChange={(e) => setEditProctorNip(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Telepon / WA</label>
+                  <input
+                    type="text"
+                    value={editProctorPhone}
+                    onChange={(e) => setEditProctorPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">Akun Login Portal Pengawas</span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editProctorActive}
+                      onChange={(e) => setEditProctorActive(e.target.checked)}
+                    />
+                    <span>Pengawas Aktif</span>
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-600 font-medium mb-1">
+                      ID Proktor / Email
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editProctorEmail}
+                      onChange={(e) => setEditProctorEmail(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-600 font-medium">Kata Sandi</label>
+                      <button
+                        type="button"
+                        onClick={() => setEditProctorPassword(generateAnbkPassword(6))}
+                        className="text-[11px] font-bold text-blue-600 hover:underline"
+                      >
+                        Acak Baru
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={editProctorPassword}
+                      onChange={(e) => setEditProctorPassword(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProctor(null)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
+                >
+                  Simpan Perubahan
                 </button>
               </div>
             </form>
@@ -2296,148 +2849,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
               >
                 Hapus Pengawas
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Tambah / Edit Guru */}
-      {showTeacherModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-blue-600" />
-                {editingTeacher ? 'Edit Data Guru' : 'Tambah Data Guru (Opsional)'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowTeacherModal(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveTeacher} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Nama Lengkap & Gelar *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Contoh: Siti Aminah, S.Pd"
-                  value={teacherFullName}
-                  onChange={(e) => setTeacherFullName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">NIP / NUPTK</label>
-                  <input
-                    type="text"
-                    value={teacherNip}
-                    onChange={(e) => setTeacherNip(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Mata Pelajaran / Bidang</label>
-                  <input
-                    type="text"
-                    list="subject-list-options"
-                    placeholder="Contoh: Matematika"
-                    value={teacherSubjectName}
-                    onChange={(e) => setTeacherSubjectName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                  />
-                  <datalist id="subject-list-options">
-                    {subjects.map((sub) => (
-                      <option key={sub.id} value={sub.name} />
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Telepon / HP</label>
-                  <input
-                    type="text"
-                    value={teacherPhone}
-                    onChange={(e) => setTeacherPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={teacherEmail}
-                    onChange={(e) => setTeacherEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                  />
-                </div>
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={teacherActive}
-                  onChange={(e) => setTeacherActive(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span>Status Guru Aktif Mengajar</span>
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowTeacherModal(false)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
-                >
-                  Simpan Data Guru
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Konfirmasi Hapus Guru */}
-      {teacherToDelete && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm">Hapus Data Guru?</h3>
-                <p className="text-xs text-slate-500">Tindakan ini tidak dapat dibatalkan.</p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
-              Anda akan menghapus data guru <strong>{teacherToDelete.full_name}</strong> dari {school?.name}.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setTeacherToDelete(null)}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteTeacher}
-                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs"
-              >
-                Hapus Data Guru
               </button>
             </div>
           </div>

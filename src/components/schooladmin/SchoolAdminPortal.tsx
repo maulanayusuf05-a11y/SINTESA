@@ -43,7 +43,6 @@ import {
   Database,
   Layers,
   UserCheck,
-  GraduationCap,
   ClipboardList,
   BookOpen,
   DoorOpen,
@@ -388,12 +387,6 @@ export const SchoolAdminPortal: React.FC = () => {
                     {renderSubButton('data_master', 'data_kelas', 'Data Kelas', Layers)}
                     {renderSubButton('data_master', 'data_siswa', 'Data Siswa', Users)}
                     {renderSubButton('data_master', 'data_pengawas', 'Data Pengawas', UserCheck)}
-                    {renderSubButton(
-                      'data_master',
-                      'data_guru',
-                      'Data Guru (Opsional)',
-                      GraduationCap
-                    )}
                   </div>
                 )}
               </div>

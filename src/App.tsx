@@ -8,7 +8,7 @@ import { RegisterSchoolPage } from './components/auth/RegisterSchoolPage';
 import { ForgotPasswordModal } from './components/auth/ForgotPasswordModal';
 import { SuperAdminPortal } from './components/superadmin/SuperAdminPortal';
 import { SchoolAdminPortal } from './components/schooladmin/SchoolAdminPortal';
-import { ProctorDashboard } from './components/dashboards/ProctorDashboard';
+import { ProctorPortal } from './components/proctor/ProctorPortal';
 import { StudentDashboard } from './components/dashboards/StudentDashboard';
 
 const MainAppContent: React.FC = () => {
@@ -77,7 +77,20 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  // Logged In: Proctor & Student Layout
+  // Khusus Pengawas / Proktor (ANBK Style)
+  if (role === 'proctor') {
+    return (
+      <>
+        <ProctorPortal />
+        <ForgotPasswordModal
+          isOpen={showForgotModal}
+          onClose={() => setShowForgotModal(false)}
+        />
+      </>
+    );
+  }
+
+  // Logged In: Student Layout
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-900">
       <Navbar />
@@ -86,7 +99,6 @@ const MainAppContent: React.FC = () => {
         <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          {role === 'proctor' && <ProctorDashboard activeTab={activeTab} />}
           {role === 'student' && <StudentDashboard activeTab={activeTab} />}
         </main>
       </div>

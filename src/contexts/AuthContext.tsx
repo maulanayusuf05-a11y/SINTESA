@@ -176,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return (isEmailMatch || isIdMatch || isNisnInEmail) && isPasswordValid;
     });
 
-    // Jika belum memiliki profil khusus, periksa tabel students berdasarkan NISN (password awal default: password123)
+    // Jika input berupa NISN/NIS siswa dan siswa tersebut memiliki profil tertaut (user_id) dengan username berbeda
     if (!found) {
       const allStudents = tenantStore.getStudents();
       const matchedStudent = allStudents.find(
@@ -184,13 +184,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
 
       if (matchedStudent) {
-        const hasExistingProfile = profiles.some(
+        const linkedProfile = profiles.find(
           (p) =>
-            (matchedStudent.user_id && p.id === matchedStudent.user_id) ||
-            p.email.toLowerCase().startsWith(matchedStudent.nisn.toLowerCase() + '@') ||
-            p.email.toLowerCase() === matchedStudent.nisn.toLowerCase()
+            p.role === 'student' &&
+            ((matchedStudent.user_id && p.id === matchedStudent.user_id) ||
+              p.id === matchedStudent.id ||
+              p.email.toLowerCase() === matchedStudent.nisn.toLowerCase() ||
+              p.email.toLowerCase().startsWith(matchedStudent.nisn.toLowerCase() + '@'))
         );
-        if (!hasExistingProfile && password === 'password123') {
+
+        if (linkedProfile) {
+          if (linkedProfile.password === password) {
+            found = linkedProfile;
+          }
+        } else if (password === 'password123') {
+          // Fallback untuk siswa lama yang belum dibuatkan akun khusus
           const studentSchool = tenantStore.getSchools().find((s) => s.id === matchedStudent.school_id);
           const studentUser: Profile & { role: UserRole; password?: string } = {
             id: matchedStudent.id,
@@ -211,6 +219,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!found) {
       setIsLoading(false);
       return { success: false, error: 'Username / ID Pengguna atau kata sandi tidak cocok. Silakan periksa kembali.' };
+    }
+
+    // Periksa status aktif akun proktor atau siswa
+    if (found.role === 'proctor' && found.school_id) {
+      const proctorRec = tenantStore
+        .getProctors(found.school_id)
+        .find((pr) => pr.user_id === found!.id);
+      if (proctorRec && proctorRec.is_active === false) {
+        setIsLoading(false);
+        return { success: false, error: 'Akun pengawas Anda sedang dinonaktifkan oleh Admin Sekolah.' };
+      }
+    }
+    if (found.role === 'student' && found.school_id) {
+      const studentRec = tenantStore
+        .getStudents(found.school_id)
+        .find(
+          (st) =>
+            st.user_id === found!.id ||
+            st.id === found!.id ||
+            st.nisn.toLowerCase() === found!.email.split('@')[0].toLowerCase()
+        );
+      if (studentRec && studentRec.is_active === false) {
+        setIsLoading(false);
+        return { success: false, error: 'Akun peserta Anda sedang dinonaktifkan oleh Admin Sekolah.' };
+      }
     }
 
     // Periksa status sekolah jika bukan super admin
