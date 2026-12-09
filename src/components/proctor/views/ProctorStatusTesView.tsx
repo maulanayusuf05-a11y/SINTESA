@@ -6,7 +6,6 @@ import { tkaStore } from '../../../lib/tkaStore';
 import { proctorStore } from '../../../lib/proctorStore';
 import { Exam, ExamToken } from '../../../types/database';
 import {
-  PlayCircle,
   KeyRound,
   Copy,
   Check,
@@ -14,12 +13,14 @@ import {
   Clock,
   Power,
   CheckCircle2,
+  ArrowUpDown,
 } from 'lucide-react';
 
 interface ProctorStatusTesViewProps {
   schoolId: string;
   onTokenUpdated?: () => void;
   onToast: (msg: string) => void;
+  onSuccessModal?: (message: string, title?: string, highlightCode?: string) => void;
 }
 
 const formatCountdown = (secs: number): string => {
@@ -33,8 +34,9 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
   schoolId,
   onTokenUpdated,
   onToast,
+  onSuccessModal,
 }) => {
-  const { user } = useAuth();
+  const { user, currentSchool } = useAuth();
 
   const [exams, setExams] = useState<Exam[]>(() => tenantStore.getExams(schoolId));
   const [tokens, setTokens] = useState<ExamToken[]>(() => tenantStore.getTokens(schoolId));
@@ -43,30 +45,18 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
   const settings = schoolAdminStore.getSchoolSettings(schoolId);
   const centerToken = tkaStore.getActiveToken();
 
-  const defaultExam =
+  const [selectedKelompokMap, setSelectedKelompokMap] = useState<Record<string, string>>({});
+  const [extensionMap, setExtensionMap] = useState<Record<string, number>>({});
+  const [copied, setCopied] = useState(false);
+
+  const activeExam =
     exams.find((e) => e.status === 'ongoing') ||
     exams.find((e) => e.status === 'scheduled') ||
     exams[0] ||
     null;
 
-  const [selectedExamId, setSelectedExamId] = useState<string>(defaultExam?.id || '');
-  const [selectedSessionId, setSelectedSessionId] = useState<string>(sessionSlots[0]?.id || '');
-  const [selectedStatus, setSelectedStatus] = useState<Exam['status']>(
-    defaultExam?.status || 'ongoing'
-  );
-  const [copied, setCopied] = useState(false);
-
-  const selectedExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
-  const effectiveExamId = selectedExam?.id || '';
-
-  useEffect(() => {
-    if (selectedExam) {
-      setSelectedStatus(selectedExam.status);
-    }
-  }, [selectedExamId]);
-
   const activeExamToken =
-    tokens.find((t) => t.is_active && (!effectiveExamId || t.exam_id === effectiveExamId)) ||
+    tokens.find((t) => t.is_active && (!activeExam || t.exam_id === activeExam.id)) ||
     tokens.find((t) => t.is_active) ||
     null;
 
@@ -95,24 +85,30 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
     return () => clearInterval(timer);
   }, [activeExamToken?.id, activeExamToken?.valid_until]);
 
-  const handleSaveStatusTes = () => {
-    if (!selectedExam) {
-      onToast('Belum ada paket ujian di sekolah ini.');
-      return;
-    }
+  const getExamKelompokId = (examId: string): string => {
+    return selectedKelompokMap[examId] || sessionSlots[0]?.id || '1';
+  };
+
+  const getExamExtensionMinutes = (examId: string): number => {
+    return extensionMap[examId] ?? 0;
+  };
+
+  const handleSetExamKelompok = (exam: Exam) => {
+    const sessionId = getExamKelompokId(exam.id);
+    const extraMinutes = getExamExtensionMinutes(exam.id);
+    const updatedDuration =
+      extraMinutes > 0 && exam.duration_minutes < 300
+        ? exam.duration_minutes + extraMinutes
+        : exam.duration_minutes;
 
     tenantStore.saveExam({
-      ...selectedExam,
-      status: selectedStatus,
+      ...exam,
+      status: 'ongoing',
+      duration_minutes: updatedDuration,
     });
 
-    if (selectedSessionId) {
-      proctorStore.setKelompokActive(
-        schoolId,
-        selectedExam.id,
-        selectedSessionId,
-        selectedStatus === 'ongoing' || selectedStatus === 'scheduled'
-      );
+    if (sessionId) {
+      proctorStore.setKelompokActive(schoolId, exam.id, sessionId, true);
     }
 
     tenantStore.addAuditLog({
@@ -120,31 +116,31 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
       user_id: user?.id || 'proctor',
       user_role: 'proctor',
       user_email: user?.email || '',
-      action: 'UPDATE_STATUS_TES',
+      action: 'SET_STATUS_TES',
       entity_type: 'EXAM',
-      entity_id: selectedExam.id,
+      entity_id: exam.id,
       details: {
-        exam_title: selectedExam.title,
-        new_status: selectedStatus,
-        session_id: selectedSessionId,
+        exam_title: exam.title,
+        session_id: sessionId,
+        extension_minutes: extraMinutes,
       },
     });
 
-    setExams(tenantStore.getExams(schoolId));
-    onToast(
-      `Status tes "${selectedExam.title}" disimpan menjadi ${selectedStatus.toUpperCase()}.`
-    );
-  };
-
-  const handleReleaseNewToken = () => {
-    if (!selectedExam) {
-      onToast('Pilih paket ujian terlebih dahulu sebelum merilis token.');
-      return;
+    if (extraMinutes > 0) {
+      setExtensionMap((prev) => ({ ...prev, [exam.id]: 0 }));
     }
 
-    // Deactivate previous active tokens for this school/exam cleanly
+    setExams(tenantStore.getExams(schoolId));
+    if (onSuccessModal) {
+      onSuccessModal('Data Kelompok Berhasil Diaktifkan', 'Success');
+    } else {
+      onToast('Data Kelompok Berhasil Diaktifkan.');
+    }
+  };
+
+  const handleReleaseTokenForExam = (exam: Exam) => {
     tokens
-      .filter((t) => t.is_active && t.exam_id === selectedExam.id)
+      .filter((t) => t.is_active && t.exam_id === exam.id)
       .forEach((oldTok) => {
         tenantStore.saveToken({ ...oldTok, is_active: false });
       });
@@ -160,7 +156,7 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
     tenantStore.saveToken({
       id: generateUuid(),
       school_id: schoolId,
-      exam_id: selectedExam.id,
+      exam_id: exam.id,
       token_code: code,
       valid_until: validUntil,
       created_by: user?.id || 'proctor',
@@ -174,14 +170,35 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
       user_email: user?.email || '',
       action: 'GENERATE_TOKEN',
       entity_type: 'EXAM_TOKEN',
-      entity_id: selectedExam.id,
-      details: { token_code: code, exam_title: selectedExam.title },
+      entity_id: exam.id,
+      details: { token_code: code, exam_title: exam.title },
     });
 
     setTokens(tenantStore.getTokens(schoolId));
     setSecondsLeft(rotateMinutes * 60);
     onTokenUpdated?.();
-    onToast(`Token ujian baru "${code}" berhasil dirilis untuk ${selectedExam.title}.`);
+
+    if (onSuccessModal) {
+      onSuccessModal(`Token Tes untuk ${exam.title} berhasil dirilis.`, 'Success', code);
+    } else {
+      onToast(`Token ujian baru "${code}" berhasil dirilis.`);
+    }
+  };
+
+  const handleToggleExamStatus = (exam: Exam, nextStatus: Exam['status']) => {
+    tenantStore.saveExam({ ...exam, status: nextStatus });
+    setExams(tenantStore.getExams(schoolId));
+    onToast(
+      `Status tes "${exam.title}" diubah menjadi ${
+        nextStatus === 'ongoing'
+          ? 'Aktif'
+          : nextStatus === 'completed'
+          ? 'Selesai'
+          : nextStatus === 'scheduled'
+          ? 'Terjadwal'
+          : 'Non-Aktif'
+      }.`
+    );
   };
 
   const handleDeactivateToken = (tok: ExamToken) => {
@@ -203,230 +220,284 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
   };
 
   const displayTokenCode = activeExamToken?.token_code || centerToken.code || '';
-  const selectedSchedule = schedules.find((sc) => sc.exam_id === effectiveExamId);
 
   return (
     <div className="space-y-5">
-      {/* 1. Status Tes Configuration */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#1b365d] text-white px-5 py-3.5">
-          <h1 className="text-base font-bold text-white flex items-center gap-2">
-            <PlayCircle className="w-4 h-4 text-blue-300" />
-            <span>Status Tes & Rilis Token ANBK</span>
-          </h1>
-          <p className="text-xs text-slate-200 mt-0.5">
-            Atur status pelaksanaan tes per paket/kelompok sesi dan kelola rilis token ujian untuk peserta didik.
-          </p>
-        </div>
-
-        <div className="p-5 space-y-4 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
-                Daftar Tes / Paket Ujian
-              </label>
-              <select
-                value={effectiveExamId}
-                onChange={(e) => setSelectedExamId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
-              >
-                {exams.length === 0 ? (
-                  <option value="">Belum ada paket ujian</option>
-                ) : (
-                  exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.title}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
-                Kelompok / Sesi Ujian
-              </label>
-              <select
-                value={selectedSessionId}
-                onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
-              >
-                {sessionSlots.map((slot) => (
-                  <option key={slot.id} value={slot.id}>
-                    {slot.name} ({slot.start_time} - {slot.end_time})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
-                Status Pelaksanaan Tes
-              </label>
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value as Exam['status'])}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
-              >
-                <option value="ongoing">Aktif / Dibuka (Siswa Bisa Login)</option>
-                <option value="scheduled">Terjadwal (Menunggu Sesi)</option>
-                <option value="completed">Selesai / Ditutup</option>
-                <option value="draft">Non-Aktif / Draft</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-slate-700">
-                Status Saat Ini:{' '}
-                <span
-                  className={`font-bold ${
-                    selectedExam?.status === 'ongoing'
-                      ? 'text-emerald-700'
-                      : selectedExam?.status === 'scheduled'
-                      ? 'text-blue-700'
-                      : selectedExam?.status === 'completed'
-                      ? 'text-slate-800'
-                      : 'text-rose-700'
-                  }`}
-                >
-                  {selectedExam?.status === 'ongoing'
-                    ? 'Aktif (Siswa Dapat Mengerjakan)'
-                    : selectedExam?.status === 'scheduled'
-                    ? 'Terjadwal'
-                    : selectedExam?.status === 'completed'
-                    ? 'Selesai / Ditutup'
-                    : 'Non-Aktif'}
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Durasi: {selectedExam?.duration_minutes || 60} menit · KKM:{' '}
-                {selectedExam?.passing_grade || 75}
-                {selectedSchedule
-                  ? ` · Jadwal: ${selectedSchedule.exam_date} (${selectedSchedule.start_time}-${selectedSchedule.end_time})`
-                  : ''}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleSaveStatusTes}
-              disabled={!selectedExam}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              SET &amp; Simpan Status
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Token Display Panel */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      {/* 1. LIST STATUS TES TABLE CARD (Matches SINTESA Proktor Reference Screenshot) */}
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-blue-600" />
-              <span>Token Ujian Sesi Aktif</span>
-            </h2>
-            <p className="text-xs text-slate-500">
-              Berikan token ini kepada peserta didik di ruang ujian untuk membuka lembar tes.
+            <h1 className="text-sm font-bold text-slate-800">List Status Tes</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Aktifkan kelompok sesi tes dan rilis token akses ujian SINTESA untuk peserta di{' '}
+              {currentSchool?.name || 'sekolah'}.
             </p>
           </div>
-          {activeExamToken && (
+          {activeExam && (
             <button
               type="button"
-              onClick={() => handleDeactivateToken(activeExamToken)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0"
+              onClick={() => handleReleaseTokenForExam(activeExam)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Power className="w-3.5 h-3.5" />
-              <span>Nonaktifkan Token</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Rilis Token Baru</span>
             </button>
           )}
         </div>
 
-        <div className="bg-slate-900 rounded-xl p-6 text-white text-center space-y-4">
-          <div className="text-[11px] uppercase tracking-widest text-blue-300 font-bold">
-            {selectedExam ? selectedExam.title : 'Token Sesi Ujian'}
-          </div>
+        {/* Light Gray Header Table matching screenshot */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                <th className="py-3 px-4 rounded-l-md w-12">No</th>
+                <th className="py-3 px-4">
+                  <span className="inline-flex items-center gap-2">
+                    Kode Tes
+                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </th>
+                <th className="py-3 px-4">
+                  <span className="inline-flex items-center gap-2">
+                    Waktu Tes
+                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </th>
+                <th className="py-3 px-4">
+                  <span className="inline-flex items-center gap-2">
+                    Waktu Perpanjangan Tes
+                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </th>
+                <th className="py-3 px-4">
+                  <span className="inline-flex items-center gap-2">
+                    Kelompok Tes
+                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </th>
+                <th className="py-3 px-4 text-center">
+                  <span className="inline-flex items-center gap-2">
+                    Set
+                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </th>
+                <th className="py-3 px-4 rounded-r-md text-center">Token Tes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {exams.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    Belum ada paket tes yang tersedia di satuan pendidikan ini.
+                  </td>
+                </tr>
+              ) : (
+                exams.map((exam, idx) => {
+                  const schedule = schedules.find((sc) => sc.exam_id === exam.id);
+                  const npsnSuffix = (currentSchool?.npsn || '26').slice(-2);
+                  const testCode = `SIMSINTESA${npsnSuffix}${String(idx + 1).padStart(2, '0')}`;
+                  const selectedSlotId = getExamKelompokId(exam.id);
+                  const isActiveGroup =
+                    exam.status === 'ongoing' &&
+                    proctorStore.isKelompokActive(schoolId, exam.id, selectedSlotId);
 
-          <div className="inline-block bg-white/10 border border-blue-400/40 rounded-xl px-8 py-3.5">
-            <span className="font-mono text-4xl font-black tracking-widest text-yellow-300 select-all">
-              {displayTokenCode || 'BELUM RILIS'}
-            </span>
-          </div>
+                  return (
+                    <tr key={exam.id} className="hover:bg-slate-50/70 transition">
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-mono font-semibold text-slate-800">{testCode}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                          {exam.title}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
+                        <div>
+                          {schedule
+                            ? `${schedule.start_time} - ${schedule.end_time}`
+                            : `${exam.duration_minutes} Menit`}
+                        </div>
+                        <div className="text-[11px] font-sans text-slate-500">
+                          {exam.status === 'ongoing' ? (
+                            <span className="text-emerald-700 font-semibold">Aktif</span>
+                          ) : exam.status === 'scheduled' ? (
+                            <span className="text-blue-700 font-semibold">Terjadwal</span>
+                          ) : exam.status === 'completed' ? (
+                            <span className="text-slate-600 font-semibold">Selesai</span>
+                          ) : (
+                            <span className="text-slate-500">Draft</span>
+                          )}
+                          {' · '}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleExamStatus(
+                                exam,
+                                exam.status === 'ongoing' ? 'completed' : 'ongoing'
+                              )
+                            }
+                            className="text-[#0095ff] hover:underline font-medium"
+                          >
+                            {exam.status === 'ongoing' ? 'Tutup Tes' : 'Buka Tes'}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={getExamExtensionMinutes(exam.id)}
+                          onChange={(e) =>
+                            setExtensionMap((prev) => ({
+                              ...prev,
+                              [exam.id]: Number(e.target.value),
+                            }))
+                          }
+                          className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono text-slate-700"
+                        >
+                          <option value={0}>0 Menit</option>
+                          <option value={15}>+15 Menit</option>
+                          <option value={30}>+30 Menit</option>
+                          <option value={60}>+60 Menit</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={selectedSlotId}
+                          onChange={(e) =>
+                            setSelectedKelompokMap((prev) => ({
+                              ...prev,
+                              [exam.id]: e.target.value,
+                            }))
+                          }
+                          className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-700"
+                        >
+                          {sessionSlots.map((slot, sIdx) => (
+                            <option key={slot.id} value={slot.id}>
+                              {sIdx + 1} · {slot.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleSetExamKelompok(exam)}
+                          className={`px-6 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                            isActiveGroup
+                              ? 'bg-slate-400 hover:bg-slate-500 text-white'
+                              : 'bg-slate-600 hover:bg-slate-700 text-white'
+                          }`}
+                        >
+                          Set
+                        </button>
+                      </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleReleaseTokenForExam(exam)}
+                          className="px-4 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold shadow-xs transition whitespace-nowrap cursor-pointer"
+                        >
+                          Rilis Token
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => handleCopyToken(displayTokenCode)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition whitespace-nowrap"
-            >
-              {copied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? 'Tersalin!' : 'Salin Token'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReleaseNewToken}
-              disabled={!selectedExam}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-bold transition whitespace-nowrap disabled:opacity-50"
-            >
-              <RefreshCw className="w-4 h-4 text-blue-300" />
-              <span>Rilis Token Baru</span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-center gap-2 text-xs text-blue-200 font-mono tabular-nums">
-            <Clock className="w-3.5 h-3.5 text-yellow-400" />
-            {activeExamToken ? (
-              <span>
-                Masa berlaku token lokal tersisa:{' '}
-                <strong className="text-yellow-300">{formatCountdown(secondsLeft)}</strong>
-              </span>
-            ) : centerToken.code ? (
-              <span>Menggunakan Token Pusat ({centerToken.testCode})</span>
-            ) : (
-              <span>Klik "Rilis Token Baru" untuk mengaktifkan token ruang ujian</span>
+      {/* 2. ACTIVE TOKEN & TOKEN HISTORY */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#0095ff]" />
+              <span>Token Sesi Aktif</span>
+            </h2>
+            {activeExamToken && (
+              <button
+                type="button"
+                onClick={() => handleDeactivateToken(activeExamToken)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition"
+              >
+                <Power className="w-3 h-3" />
+                <span>Nonaktifkan</span>
+              </button>
             )}
+          </div>
+
+          <div className="bg-slate-900 rounded-lg p-5 text-white text-center space-y-3">
+            <div className="text-[11px] uppercase tracking-wider text-blue-300 font-semibold truncate">
+              {activeExam ? activeExam.title : 'Token Ruang SINTESA'}
+            </div>
+            <div className="font-mono text-3xl font-black tracking-widest text-yellow-300 select-all py-1">
+              {displayTokenCode || 'BELUM RILIS'}
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleCopyToken(displayTokenCode)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded text-xs font-semibold transition"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Tersalin' : 'Salin Token'}</span>
+              </button>
+            </div>
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-blue-200 font-mono tabular-nums pt-1">
+              <Clock className="w-3.5 h-3.5 text-yellow-400" />
+              {activeExamToken ? (
+                <span>
+                  Sisa waktu:{' '}
+                  <strong className="text-yellow-300">{formatCountdown(secondsLeft)}</strong>
+                </span>
+              ) : centerToken.code ? (
+                <span>Token Pusat ({centerToken.testCode})</span>
+              ) : (
+                <span>Klik Rilis Token pada tabel</span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Token History Table */}
-        <div className="pt-2">
-          <h3 className="text-xs font-bold text-slate-800 mb-2">Riwayat Rilis Token Sekolah</h3>
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-                <tr>
-                  <th className="py-2 px-3">Kode Token</th>
-                  <th className="py-2 px-3">Paket Ujian</th>
-                  <th className="py-2 px-3">Berlaku Hingga</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3 text-right">Aksi</th>
+        <div className="lg:col-span-2 bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-3">
+          <h2 className="text-sm font-bold text-slate-800 pb-2.5 border-b border-slate-100">
+            Riwayat Rilis Token Sekolah
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[11px]">
+                  <th className="py-2.5 px-3 rounded-l-md">Kode Token</th>
+                  <th className="py-2.5 px-3">Paket Ujian</th>
+                  <th className="py-2.5 px-3">Berlaku Hingga</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 rounded-r-md text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {tokens.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                    <td colSpan={5} className="py-8 text-center text-slate-500">
                       Belum ada riwayat token lokal yang dirilis.
                     </td>
                   </tr>
                 ) : (
                   [...tokens]
                     .reverse()
-                    .slice(0, 8)
+                    .slice(0, 6)
                     .map((tok) => {
                       const exTitle =
                         exams.find((e) => e.id === tok.exam_id)?.title || 'Paket Ujian';
                       return (
                         <tr key={tok.id} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 font-mono font-bold text-slate-900">
+                          <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
                             {tok.token_code}
                           </td>
-                          <td className="py-2 px-3 text-slate-700">{exTitle}</td>
-                          <td className="py-2 px-3 font-mono tabular-nums text-slate-600">
+                          <td className="py-2.5 px-3 text-slate-700">{exTitle}</td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">
                             {new Date(tok.valid_until).toLocaleString('id-ID', {
                               day: '2-digit',
                               month: 'short',
@@ -434,7 +505,7 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
                               minute: '2-digit',
                             })}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3">
                             {tok.is_active ? (
                               <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -444,7 +515,7 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
                               <span className="text-slate-500">Non-Aktif</span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right">
+                          <td className="py-2.5 px-3 text-right">
                             {tok.is_active && (
                               <button
                                 type="button"

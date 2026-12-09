@@ -9,7 +9,6 @@ import {
   MonitorCheck,
   CheckCircle2,
   Clock,
-  KeyRound,
   Copy,
   RefreshCw,
   Calendar,
@@ -106,27 +105,27 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* ANBK Server & Identity Header Strip */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#1b365d] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* SINTESA Server & Identity Card */}
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
-            <h1 className="text-base font-bold tracking-tight text-white">
-              Beranda Proktor / Pengawas Ruang CBT
+            <h1 className="text-sm font-bold text-slate-800">
+              Ringkasan Ruang Proktor SINTESA
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5">
-              {currentSchool?.name || 'Satuan Pendidikan'} • NPSN {currentSchool?.npsn || '-'} •{' '}
+            <p className="text-xs text-slate-500 mt-0.5">
+              {currentSchool?.name || 'Satuan Pendidikan'} · NPSN {currentSchool?.npsn || '-'} ·{' '}
               {currentSchool?.city_regency || 'Indonesia'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-200 font-mono tabular-nums whitespace-nowrap">
+          <div className="flex items-center gap-3">
+            <span className="text-[11px] text-slate-500 font-mono tabular-nums whitespace-nowrap">
               Sinkron: {lastSyncTime}
             </span>
             <button
               type="button"
               onClick={onSync}
               disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{isSyncing ? 'Menyinkronkan...' : 'Segarkan Data'}</span>
@@ -134,8 +133,8 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
           </div>
         </div>
 
-        <div className="p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+          <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-1.5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Identitas Proktor Bertugas
             </div>
@@ -151,9 +150,9 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+          <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-1.5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Ujian Aktif & Ruang Bertugas
+              Ujian Aktif &amp; Ruang Bertugas
             </div>
             <div className="text-sm font-bold text-slate-900 truncate">
               {activeExam?.title || 'Belum ada paket ujian aktif'}
@@ -185,15 +184,15 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-slate-900 text-white flex flex-col justify-between">
+          <div className="p-4 rounded-md bg-[#04237a] text-white flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
                 Token Tes Aktif
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('status_tes')}
-                className="text-[11px] text-blue-300 hover:text-white underline whitespace-nowrap"
+                className="text-[11px] text-blue-200 hover:text-white underline whitespace-nowrap"
               >
                 Kelola Token
               </button>
@@ -205,20 +204,20 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyToken}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-md text-[11px] font-semibold transition whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded text-[11px] font-semibold transition whitespace-nowrap shrink-0"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>Salin</span>
               </button>
             </div>
-            <div className="text-[11px] text-slate-300 truncate">
+            <div className="text-[11px] text-blue-200 truncate">
               {activeSchoolToken
                 ? `Berlaku s/d ${new Date(activeSchoolToken.valid_until).toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
                   })} WIB`
                 : centerToken.code
-                ? `Token Pusat • Rilis ${centerToken.releasedAt}`
+                ? `Token Pusat · Rilis ${centerToken.releasedAt}`
                 : 'Belum ada token aktif dirilis'}
             </div>
           </div>
@@ -227,34 +226,34 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
 
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="bg-white p-4 rounded-md border border-slate-200/90 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-xs font-semibold">Total Peserta</span>
-            <Users className="w-4 h-4 text-blue-600" />
+            <Users className="w-4 h-4 text-[#0095ff]" />
           </div>
           <div className="text-2xl font-black text-slate-900 tabular-nums">{registeredCount}</div>
           <div className="text-[11px] text-slate-500 mt-1">Siswa Aktif Terdaftar</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="bg-white p-4 rounded-md border border-slate-200/90 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-xs font-semibold">Sedang Tes</span>
             <MonitorCheck className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-emerald-700 tabular-nums">{inProgressCount}</div>
-          <div className="text-[11px] text-slate-500 mt-1">Login & Mengerjakan</div>
+          <div className="text-[11px] text-slate-500 mt-1">Login &amp; Mengerjakan</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="bg-white p-4 rounded-md border border-slate-200/90 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-xs font-semibold">Selesai Tes</span>
-            <CheckCircle2 className="w-4 h-4 text-blue-600" />
+            <CheckCircle2 className="w-4 h-4 text-[#0095ff]" />
           </div>
           <div className="text-2xl font-black text-blue-700 tabular-nums">{submittedCount}</div>
           <div className="text-[11px] text-slate-500 mt-1">Jawaban Terunggah</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="bg-white p-4 rounded-md border border-slate-200/90 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-xs font-semibold">Belum Login / Reset</span>
             <Clock className="w-4 h-4 text-amber-600" />
@@ -268,27 +267,24 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
 
       {/* Quick Operational Shortcuts + Schedule */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left: Operational Checklist & Quick Actions */}
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Alur Operasional Proktor ANBK
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Akses cepat tahapan persiapan sebelum, saat, dan sesudah pelaksanaan tes
-              </p>
-            </div>
+        <div className="lg:col-span-2 bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+          <div className="pb-3 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-800">
+              Alur Operasional Proktor SINTESA
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Akses cepat tahapan persiapan sebelum, saat, dan sesudah pelaksanaan tes
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <button
               type="button"
               onClick={() => onNavigate('kelompok_tes')}
-              className="p-3.5 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition flex items-center justify-between gap-3"
+              className="p-3.5 rounded-md border border-slate-200 hover:border-[#0095ff] hover:bg-blue-50/30 text-left transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="font-bold text-slate-900">1. Kelompok Tes & Assign All</div>
+                <div className="font-bold text-slate-900">1. Kelompok Tes &amp; Assign All</div>
                 <div className="text-slate-500 mt-0.5">
                   Atur sesi, ruang, dan aktifkan peserta ujian
                 </div>
@@ -299,10 +295,10 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('status_tes')}
-              className="p-3.5 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition flex items-center justify-between gap-3"
+              className="p-3.5 rounded-md border border-slate-200 hover:border-[#0095ff] hover:bg-blue-50/30 text-left transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="font-bold text-slate-900">2. Status Tes & Rilis Token</div>
+                <div className="font-bold text-slate-900">2. Status Tes &amp; Rilis Token</div>
                 <div className="text-slate-500 mt-0.5">
                   Buka akses tes dan bagikan token sesi aktif
                 </div>
@@ -313,10 +309,10 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('status_peserta')}
-              className="p-3.5 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition flex items-center justify-between gap-3"
+              className="p-3.5 rounded-md border border-slate-200 hover:border-[#0095ff] hover:bg-blue-50/30 text-left transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="font-bold text-slate-900">3. Pantau Status & Daftar Login</div>
+                <div className="font-bold text-slate-900">3. Pantau Status &amp; Daftar Login</div>
                 <div className="text-slate-500 mt-0.5">
                   Monitor progres, perangkat klien, dan reset login
                 </div>
@@ -327,10 +323,10 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('laporan_pengolahan')}
-              className="p-3.5 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition flex items-center justify-between gap-3"
+              className="p-3.5 rounded-md border border-slate-200 hover:border-[#0095ff] hover:bg-blue-50/30 text-left transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="font-bold text-slate-900">4. Laporan Pengolahan & Berita Acara</div>
+                <div className="font-bold text-slate-900">4. Laporan Pengolahan &amp; Berita Acara</div>
                 <div className="text-slate-500 mt-0.5">
                   Cek kelengkapan unggah dan cetak berita acara
                 </div>
@@ -339,38 +335,37 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             </button>
           </div>
 
-          {/* Jadwal Pelaksanaan */}
           <div className="pt-2">
             <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2.5">
-              <Calendar className="w-3.5 h-3.5 text-blue-600" />
+              <Calendar className="w-3.5 h-3.5 text-[#0095ff]" />
               <span>Jadwal Pelaksanaan Ujian Sekolah</span>
             </h3>
             {schedules.length === 0 ? (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-500">
                 Belum ada jadwal khusus yang dibuat Admin Sekolah. Paket ujian tetap dapat dijalankan melalui menu Status Tes.
               </div>
             ) : (
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="py-2 px-3">Paket Ujian</th>
-                      <th className="py-2 px-3">Tanggal</th>
-                      <th className="py-2 px-3">Waktu</th>
-                      <th className="py-2 px-3">Status</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[11px]">
+                      <th className="py-2.5 px-3 rounded-l-md">Paket Ujian</th>
+                      <th className="py-2.5 px-3">Tanggal</th>
+                      <th className="py-2.5 px-3">Waktu</th>
+                      <th className="py-2.5 px-3 rounded-r-md">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {schedules.slice(0, 5).map((sch) => (
                       <tr key={sch.id} className="hover:bg-slate-50">
-                        <td className="py-2 px-3 font-semibold text-slate-800">{sch.exam_title}</td>
-                        <td className="py-2 px-3 font-mono tabular-nums text-slate-600">
+                        <td className="py-2.5 px-3 font-semibold text-slate-800">{sch.exam_title}</td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">
                           {sch.exam_date}
                         </td>
-                        <td className="py-2 px-3 font-mono tabular-nums text-slate-600">
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">
                           {sch.start_time} - {sch.end_time}
                         </td>
-                        <td className="py-2 px-3">
+                        <td className="py-2.5 px-3">
                           <span
                             className={`text-[11px] font-bold ${
                               sch.is_active ? 'text-emerald-700' : 'text-slate-500'
@@ -388,11 +383,10 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
           </div>
         </div>
 
-        {/* Right: Announcements & Assignments */}
         <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
-              <DoorOpen className="w-4 h-4 text-blue-600" />
+          <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2 pb-2 border-b border-slate-100">
+              <DoorOpen className="w-4 h-4 text-[#0095ff]" />
               <span>Penugasan Ruang Pengawas</span>
             </h2>
             {assignments.length === 0 ? (
@@ -404,7 +398,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
                 {assignments.slice(0, 4).map((asg) => (
                   <div
                     key={asg.id}
-                    className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5"
+                    className="p-2.5 rounded-md bg-slate-50 border border-slate-200 space-y-0.5"
                   >
                     <div className="font-bold text-slate-900">{asg.proctor_name}</div>
                     <div className="text-slate-600">
@@ -419,10 +413,10 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             )}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
-              <Megaphone className="w-4 h-4 text-blue-600" />
-              <span>Informasi & Pengumuman</span>
+          <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2 pb-2 border-b border-slate-100">
+              <Megaphone className="w-4 h-4 text-[#0095ff]" />
+              <span>Informasi &amp; Pengumuman</span>
             </h2>
             <div className="space-y-2.5 text-xs max-h-72 overflow-y-auto pr-1">
               {schoolAnnouncements
@@ -431,7 +425,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
                 .map((ann) => (
                   <div
                     key={ann.id}
-                    className="p-2.5 rounded-lg bg-blue-50/50 border border-blue-200/70 space-y-1"
+                    className="p-2.5 rounded-md bg-blue-50/50 border border-blue-200/70 space-y-1"
                   >
                     <div className="font-bold text-slate-900">{ann.title}</div>
                     <div className="text-[11px] text-slate-600 leading-relaxed">{ann.content}</div>
@@ -444,7 +438,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
               {centerAnnouncements.slice(0, 3).map((ann) => (
                 <div
                   key={ann.id}
-                  className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1"
+                  className="p-2.5 rounded-md bg-slate-50 border border-slate-200 space-y-1"
                 >
                   <div className="font-bold text-slate-900">{ann.title}</div>
                   <div className="text-[11px] text-slate-600 leading-relaxed">{ann.content}</div>

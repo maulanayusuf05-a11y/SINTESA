@@ -9,11 +9,13 @@ import { LogIn, Search, RefreshCw, Unlock, Lock, CheckCircle2, Clock } from 'luc
 interface ProctorDaftarLoginViewProps {
   schoolId: string;
   onToast: (msg: string) => void;
+  onSuccessModal?: (message: string, title?: string) => void;
 }
 
 export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
   schoolId,
   onToast,
+  onSuccessModal,
 }) => {
   const { user, syncAllFromSupabase } = useAuth();
 
@@ -88,7 +90,11 @@ export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
     });
 
     setSessions(tenantStore.getSessions(schoolId));
-    onToast(`Kunci login ${session.student_name || 'peserta'} dilepas. Peserta dapat masuk kembali.`);
+    if (onSuccessModal) {
+      onSuccessModal(`Kunci login ${session.student_name || 'peserta'} dilepas. Peserta dapat masuk kembali.`);
+    } else {
+      onToast(`Kunci login ${session.student_name || 'peserta'} dilepas. Peserta dapat masuk kembali.`);
+    }
   };
 
   const rows = students
@@ -138,14 +144,14 @@ export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#1b365d] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
-            <h1 className="text-base font-bold text-white flex items-center gap-2">
-              <LogIn className="w-4 h-4 text-blue-300" />
-              <span>Daftar Login Peserta</span>
+            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <LogIn className="w-4 h-4 text-[#0095ff]" />
+              <span>List Daftar Login Peserta</span>
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Pantau riwayat login, alamat IP komputer klien, perangkat browser, dan penguncian sesi aktif peserta.
             </p>
           </div>
@@ -153,7 +159,7 @@ export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
             type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>Segarkan</span>
@@ -161,7 +167,7 @@ export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
         </div>
 
         {/* Summary & Filters */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50 space-y-3">
+        <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
               <span className="text-slate-600 font-medium">Sedang Login (Terkunci)</span>
@@ -226,17 +232,17 @@ export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3 w-12">No</th>
-                <th className="py-2.5 px-3">Username / NISN</th>
-                <th className="py-2.5 px-3">Nama Peserta &amp; Ruang</th>
-                <th className="py-2.5 px-3">Waktu Login</th>
-                <th className="py-2.5 px-3">IP Klien</th>
-                <th className="py-2.5 px-3">Perangkat / Browser</th>
-                <th className="py-2.5 px-3">Status Kunci Sesi</th>
-                <th className="py-2.5 px-3 text-right">Tindakan</th>
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                <th className="py-3 px-3 rounded-l-md w-12">No</th>
+                <th className="py-3 px-3">Username / NISN</th>
+                <th className="py-3 px-3">Nama Peserta &amp; Ruang</th>
+                <th className="py-3 px-3">Waktu Login</th>
+                <th className="py-3 px-3">IP Klien</th>
+                <th className="py-3 px-3">Perangkat / Browser</th>
+                <th className="py-3 px-3">Status Kunci Sesi</th>
+                <th className="py-3 px-3 rounded-r-md text-right">Tindakan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

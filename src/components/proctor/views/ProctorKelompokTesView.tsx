@@ -8,11 +8,13 @@ import { Layers, CheckCircle2, Trash2, Users, Power } from 'lucide-react';
 interface ProctorKelompokTesViewProps {
   schoolId: string;
   onToast: (msg: string) => void;
+  onSuccessModal?: (message: string, title?: string) => void;
 }
 
 export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
   schoolId,
   onToast,
+  onSuccessModal,
 }) => {
   const { user } = useAuth();
 
@@ -150,9 +152,13 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
 
     setAllocations(next);
     setKelompokVersion((v) => v + 1);
-    onToast(
-      `Assign All berhasil: ${payload.length} peserta diaktifkan ke ${slot.name} (${selectedExam.title}).`
-    );
+    if (onSuccessModal) {
+      onSuccessModal('Data Kelompok Berhasil Diaktifkan');
+    } else {
+      onToast(
+        `Assign All berhasil: ${payload.length} peserta diaktifkan ke ${slot.name} (${selectedExam.title}).`
+      );
+    }
   };
 
   const handleAssignSelected = () => {
@@ -194,7 +200,11 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
     setAllocations(next);
     setSelectedStudentIds([]);
     setKelompokVersion((v) => v + 1);
-    onToast(`${payload.length} peserta terpilih dialokasikan ke ${slot.name} · ${room.name}.`);
+    if (onSuccessModal) {
+      onSuccessModal('Data Kelompok Berhasil Diaktifkan');
+    } else {
+      onToast(`${payload.length} peserta terpilih dialokasikan ke ${slot.name} · ${room.name}.`);
+    }
   };
 
   const handleToggleKelompokActive = (sessionId: string, nextActive: boolean) => {
@@ -202,7 +212,11 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
     proctorStore.setKelompokActive(schoolId, effectiveExamId, sessionId, nextActive);
     setKelompokVersion((v) => v + 1);
     const slotName = sessionSlots.find((s) => s.id === sessionId)?.name || 'Kelompok';
-    onToast(`${slotName} ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
+    if (nextActive && onSuccessModal) {
+      onSuccessModal('Data Kelompok Berhasil Diaktifkan');
+    } else {
+      onToast(`${slotName} ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
+    }
   };
 
   const handleRemoveAllocation = (id: string) => {
@@ -228,14 +242,14 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
   return (
     <div className="space-y-5">
       {/* 1. Kelompok Tes Control Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#1b365d] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
-            <h1 className="text-base font-bold text-white flex items-center gap-2">
-              <Layers className="w-4 h-4 text-blue-300" />
+            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#0095ff]" />
               <span>Kelompok Tes &amp; Assign Peserta</span>
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Atur pembagian kelompok sesi dan ruang ujian serta aktifkan peserta agar dapat login ke halaman tes.
             </p>
           </div>
@@ -243,7 +257,7 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
             type="button"
             onClick={handleAssignAll}
             disabled={!selectedExam || students.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold shadow-xs transition whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>Assign All Peserta</span>
@@ -251,7 +265,7 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
         </div>
 
         {/* Selectors */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div>
             <label className="block font-bold text-slate-700 mb-1">Paket Ujian</label>
             <select
@@ -319,19 +333,19 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
         </div>
 
         {/* Summary per Kelompok / Sesi */}
-        <div className="p-4">
-          <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2.5">
+        <div className="pt-1">
+          <h2 className="text-xs font-bold text-slate-800 mb-2.5">
             Ringkasan Status Kelompok Tes
           </h2>
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-3">Kelompok / Sesi</th>
-                  <th className="py-2.5 px-3">Jadwal Waktu</th>
-                  <th className="py-2.5 px-3">Peserta Terdaftar di Sesi</th>
-                  <th className="py-2.5 px-3">Status Aktivasi</th>
-                  <th className="py-2.5 px-3 text-right">Pengaturan</th>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                  <th className="py-3 px-3 rounded-l-md">Kelompok / Sesi</th>
+                  <th className="py-3 px-3">Jadwal Waktu</th>
+                  <th className="py-3 px-3">Peserta Terdaftar di Sesi</th>
+                  <th className="py-3 px-3">Status Aktivasi</th>
+                  <th className="py-3 px-3 rounded-r-md text-right">Pengaturan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -410,11 +424,11 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
             </button>
           </div>
 
-          <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200 sticky top-0">
-                <tr>
-                  <th className="py-2 px-3 w-8">
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="sticky top-0">
+                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                  <th className="py-2.5 px-3 rounded-l-md w-8">
                     <input
                       type="checkbox"
                       checked={
@@ -430,9 +444,9 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
                       }}
                     />
                   </th>
-                  <th className="py-2 px-3">NISN</th>
-                  <th className="py-2 px-3">Nama Siswa</th>
-                  <th className="py-2 px-3">Kelas</th>
+                  <th className="py-2.5 px-3">NISN</th>
+                  <th className="py-2.5 px-3">Nama Siswa</th>
+                  <th className="py-2.5 px-3 rounded-r-md">Kelas</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -493,14 +507,14 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200 sticky top-0">
-                <tr>
-                  <th className="py-2 px-3">Kursi</th>
-                  <th className="py-2 px-3">Peserta</th>
-                  <th className="py-2 px-3">Ruang &amp; Sesi</th>
-                  <th className="py-2 px-3 text-right">Hapus</th>
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="sticky top-0">
+                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                  <th className="py-2.5 px-3 rounded-l-md">Kursi</th>
+                  <th className="py-2.5 px-3">Peserta</th>
+                  <th className="py-2.5 px-3">Ruang &amp; Sesi</th>
+                  <th className="py-2.5 px-3 rounded-r-md text-right">Hapus</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

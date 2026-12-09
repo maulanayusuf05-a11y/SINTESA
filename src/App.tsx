@@ -77,7 +77,7 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  // Khusus Pengawas / Proktor (ANBK Style)
+  // Khusus Pengawas / Proktor (SINTESA Style)
   if (role === 'proctor') {
     return (
       <>

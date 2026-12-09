@@ -104,15 +104,14 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* ANBK Header Strip */}
-        <div className="bg-[#1b365d] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
-            <h1 className="text-base font-bold text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-blue-300" />
-              <span>Daftar Peserta Tes (DNT & Daftar Hadir)</span>
+            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0095ff]" />
+              <span>Daftar Peserta Tes (DNT &amp; Daftar Hadir)</span>
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Daftar lengkap peserta terdaftar di {currentSchool?.name || 'sekolah'} beserta nomor peserta, ruang, dan kelompok sesi.
             </p>
           </div>
@@ -120,7 +119,7 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
             <button
               type="button"
               onClick={() => setShowAttendanceModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak Daftar Hadir</span>
@@ -128,7 +127,7 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Ekspor Excel</span>
@@ -137,7 +136,7 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
         </div>
 
         {/* Summary & Filters */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50 space-y-3">
+        <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
               <span className="text-slate-600 font-medium">Jumlah Tampil</span>
@@ -231,18 +230,18 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
 
         {/* Participant Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3 w-12">No</th>
-                <th className="py-2.5 px-3">Username / NISN</th>
-                <th className="py-2.5 px-3">NIS</th>
-                <th className="py-2.5 px-3">Nama Peserta</th>
-                <th className="py-2.5 px-3">L/P</th>
-                <th className="py-2.5 px-3">Kelas</th>
-                <th className="py-2.5 px-3">Ruang & Kursi</th>
-                <th className="py-2.5 px-3">Kelompok / Sesi</th>
-                <th className="py-2.5 px-3">Status Akun</th>
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                <th className="py-3 px-3 rounded-l-md w-12">No</th>
+                <th className="py-3 px-3">Username / NISN</th>
+                <th className="py-3 px-3">NIS</th>
+                <th className="py-3 px-3">Nama Peserta</th>
+                <th className="py-3 px-3">L/P</th>
+                <th className="py-3 px-3">Kelas</th>
+                <th className="py-3 px-3">Ruang &amp; Kursi</th>
+                <th className="py-3 px-3">Kelompok / Sesi</th>
+                <th className="py-3 px-3 rounded-r-md">Status Akun</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -301,7 +300,7 @@ export const ProctorDaftarPesertaView: React.FC<ProctorDaftarPesertaViewProps> =
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-4xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto print:shadow-none print:border-none print:max-h-none">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 print:hidden">
               <h2 className="text-sm font-bold text-slate-900">
-                Pratinjau Cetak Daftar Hadir Peserta ANBK
+                Pratinjau Cetak Daftar Hadir Peserta SINTESA
               </h2>
               <div className="flex items-center gap-2">
                 <button

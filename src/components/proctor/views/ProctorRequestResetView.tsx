@@ -17,6 +17,7 @@ interface ProctorRequestResetViewProps {
   schoolId: string;
   onRequestsChanged?: () => void;
   onToast: (msg: string) => void;
+  onSuccessModal?: (message: string, title?: string) => void;
 }
 
 const RESET_REASONS = [
@@ -31,6 +32,7 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
   schoolId,
   onRequestsChanged,
   onToast,
+  onSuccessModal,
 }) => {
   const { user } = useAuth();
 
@@ -143,7 +145,11 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
     setRequests(proctorStore.getResetRequests(schoolId));
     setSelectedStudentIds([]);
     onRequestsChanged?.();
-    onToast(`${targets.length} peserta berhasil di-reset login (${resetReason}).`);
+    if (onSuccessModal) {
+      onSuccessModal(`${targets.length} peserta berhasil di-reset login (${resetReason}).`);
+    } else {
+      onToast(`${targets.length} peserta berhasil di-reset login (${resetReason}).`);
+    }
   };
 
   const handleResetSingle = (sess: ExamSession) => {
@@ -151,7 +157,11 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
     setSessions(tenantStore.getSessions(schoolId));
     setRequests(proctorStore.getResetRequests(schoolId));
     onRequestsChanged?.();
-    onToast(`Reset login ${sess.student_name || 'peserta'} berhasil diproses.`);
+    if (onSuccessModal) {
+      onSuccessModal(`Reset login ${sess.student_name || 'peserta'} berhasil diproses.`);
+    } else {
+      onToast(`Reset login ${sess.student_name || 'peserta'} berhasil diproses.`);
+    }
   };
 
   const handleCreateManualRequest = (e: React.FormEvent) => {
@@ -216,7 +226,11 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
     setSessions(tenantStore.getSessions(schoolId));
     setRequests(proctorStore.getResetRequests(schoolId));
     onRequestsChanged?.();
-    onToast(`Permintaan reset ${req.student_name} disetujui. Sesi peserta dibuka kembali.`);
+    if (onSuccessModal) {
+      onSuccessModal(`Permintaan reset ${req.student_name} disetujui. Sesi peserta dibuka kembali.`);
+    } else {
+      onToast(`Permintaan reset ${req.student_name} disetujui. Sesi peserta dibuka kembali.`);
+    }
   };
 
   const handleRejectRequest = (req: ResetLoginRequest) => {
@@ -230,15 +244,15 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
 
   return (
     <div className="space-y-5">
-      {/* 1. Batch Reset Panel (ANBK Request Reset Peserta) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#1b365d] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* 1. Batch Reset Panel (SINTESA Request Reset Peserta) */}
+      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
-            <h1 className="text-base font-bold text-white flex items-center gap-2">
-              <RotateCcw className="w-4 h-4 text-blue-300" />
+            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 text-[#0095ff]" />
               <span>Request Reset Login Peserta</span>
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Centang peserta yang sesi login-nya terkunci akibat gangguan teknis, pilih alasan, lalu klik Reset Login Terpilih.
             </p>
           </div>
@@ -246,7 +260,7 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
             type="button"
             onClick={handleResetSelected}
             disabled={selectedStudentIds.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Login Terpilih ({selectedStudentIds.length})</span>
@@ -254,7 +268,7 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
         </div>
 
         {/* Filter & Reason Bar */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div>
             <label className="block font-bold text-slate-700 mb-1">Paket Ujian</label>
             <select
@@ -302,10 +316,10 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
 
         {/* Locked / Active Sessions Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3 w-10">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                <th className="py-3 px-3 rounded-l-md w-10">
                   <input
                     type="checkbox"
                     checked={
@@ -316,12 +330,12 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
                     aria-label="Pilih semua peserta"
                   />
                 </th>
-                <th className="py-2.5 px-3">NISN / Username</th>
-                <th className="py-2.5 px-3">Nama Peserta</th>
-                <th className="py-2.5 px-3">Kelas</th>
-                <th className="py-2.5 px-3">IP Klien</th>
-                <th className="py-2.5 px-3">Status Sesi</th>
-                <th className="py-2.5 px-3 text-right">Aksi Cepat</th>
+                <th className="py-3 px-3">NISN / Username</th>
+                <th className="py-3 px-3">Nama Peserta</th>
+                <th className="py-3 px-3">Kelas</th>
+                <th className="py-3 px-3">IP Klien</th>
+                <th className="py-3 px-3">Status Sesi</th>
+                <th className="py-3 px-3 rounded-r-md text-right">Aksi Cepat</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -453,14 +467,14 @@ export const ProctorRequestResetView: React.FC<ProctorRequestResetViewProps> = (
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-y border-slate-200">
-                <tr>
-                  <th className="py-2 px-3">Peserta</th>
-                  <th className="py-2 px-3">Alasan Kendala</th>
-                  <th className="py-2 px-3">Waktu</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3 text-right">Aksi</th>
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
+                  <th className="py-2.5 px-3 rounded-l-md">Peserta</th>
+                  <th className="py-2.5 px-3">Alasan Kendala</th>
+                  <th className="py-2.5 px-3">Waktu</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 rounded-r-md text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
