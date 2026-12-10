@@ -23,8 +23,6 @@ import {
   FileCheck2,
   ChevronsLeft,
   ChevronsRight,
-  RefreshCw,
-  LogOut,
   CheckCircle2,
   Menu,
 } from 'lucide-react';
@@ -37,7 +35,7 @@ interface NavMenuItem {
 }
 
 const PROCTOR_NAV_ITEMS: NavMenuItem[] = [
-  { key: 'beranda', label: 'Beranda', breadcrumbSub: 'Dashboard Proktor', icon: Home },
+  { key: 'beranda', label: 'Beranda', breadcrumbSub: '', icon: Home },
   {
     key: 'status_peserta',
     label: 'Status Peserta',
@@ -231,33 +229,6 @@ export const ProctorPortal: React.FC = () => {
             );
           })}
         </nav>
-
-        {/* Bottom Actions */}
-        <div className="relative z-10 border-t border-white/10 p-3 space-y-1 text-xs">
-          <button
-            type="button"
-            onClick={handleSync}
-            disabled={isSyncing}
-            title="Sinkronkan Data"
-            className={`w-full flex items-center ${
-              sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-            } py-2 rounded text-blue-100 hover:bg-white/10 hover:text-white transition whitespace-nowrap disabled:opacity-60`}
-          >
-            <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-            {!sidebarCollapsed && <span>Segarkan Data</span>}
-          </button>
-          <button
-            type="button"
-            onClick={logout}
-            title="Keluar"
-            className={`w-full flex items-center ${
-              sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-            } py-2 rounded text-blue-100 hover:bg-rose-500/20 hover:text-rose-200 transition whitespace-nowrap`}
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span>Keluar</span>}
-          </button>
-        </div>
       </aside>
 
       {/* Mobile Drawer Sidebar */}
@@ -310,16 +281,6 @@ export const ProctorPortal: React.FC = () => {
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-white/10">
-              <button
-                type="button"
-                onClick={logout}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded text-xs text-blue-100 hover:bg-rose-500/20"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Keluar</span>
-              </button>
-            </div>
           </aside>
         </div>
       )}
@@ -436,8 +397,12 @@ export const ProctorPortal: React.FC = () => {
             >
               <Home className="w-3.5 h-3.5" />
             </button>
-            <span className="text-slate-400">•</span>
-            <span className="text-slate-500">{activeNav.breadcrumbSub}</span>
+            {activeNav.breadcrumbSub && (
+              <>
+                <span className="text-slate-400">•</span>
+                <span className="text-slate-500">{activeNav.breadcrumbSub}</span>
+              </>
+            )}
           </div>
           <div className="hidden sm:block text-[11px] text-slate-500 font-mono tabular-nums">
             Update: {lastSyncTime}
@@ -447,16 +412,7 @@ export const ProctorPortal: React.FC = () => {
         {/* Main Workspace Container */}
         <main className="flex-1 px-4 sm:px-6 pb-6 pt-2 overflow-y-auto print:p-0 print:overflow-visible">
           <div className="max-w-[1360px] mx-auto">
-            {activeMenu === 'beranda' && (
-              <ProctorBerandaView
-                schoolId={schoolId}
-                lastSyncTime={lastSyncTime}
-                isSyncing={isSyncing}
-                onSync={handleSync}
-                onNavigate={setActiveMenu}
-                onToast={showToast}
-              />
-            )}
+            {activeMenu === 'beranda' && <ProctorBerandaView schoolId={schoolId} />}
 
             {activeMenu === 'status_peserta' && (
               <ProctorStatusPesertaView
