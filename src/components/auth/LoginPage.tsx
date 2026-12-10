@@ -40,31 +40,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const res = await login(identifier, password);
     setIsLoading(false);
     if (!res.success) {
-      setErrorMessage(res.error || 'ID Pengguna atau password tidak sesuai. Periksa kembali data login Anda.');
+      setErrorMessage(
+        res.error || 'ID Pengguna atau password tidak sesuai. Periksa kembali data login Anda.'
+      );
     }
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#fcfdfe] relative overflow-hidden flex flex-col select-none">
-      {/* =========================================================================
-          BACKGROUND GRAPHICS:
-          1. Overlapping Angled Rounded Rectangles on Bottom-Left
-          2. Delicate Constellation Geometric Mesh on Bottom-Center & Right
-         ========================================================================= */}
-
+    <div className="min-h-[100dvh] w-full bg-[#fcfdfe] relative overflow-hidden flex flex-col select-none">
       {/* Decorative Bottom-Left Overlapping Rounded Rectangles */}
       <div className="absolute -bottom-24 -left-20 pointer-events-none z-0">
-        <div className="w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] bg-[#7bc0f7] rounded-[3.5rem] -rotate-[24deg] transform translate-y-10 -translate-x-8 shadow-sm"></div>
+        <div className="w-[220px] h-[220px] sm:w-[340px] sm:h-[340px] lg:w-[440px] lg:h-[440px] bg-[#7bc0f7] rounded-[2.5rem] sm:rounded-[3.5rem] -rotate-[24deg] transform translate-y-10 -translate-x-8 shadow-sm"></div>
       </div>
       <div className="absolute -bottom-28 -left-24 pointer-events-none z-0">
-        <div className="w-[300px] h-[300px] sm:w-[380px] sm:h-[380px] bg-[#1976d2] rounded-[3rem] -rotate-[24deg] transform translate-y-16 -translate-x-4 shadow-md"></div>
+        <div className="w-[190px] h-[190px] sm:w-[300px] sm:h-[300px] lg:w-[380px] lg:h-[380px] bg-[#1976d2] rounded-[2.25rem] sm:rounded-[3rem] -rotate-[24deg] transform translate-y-16 -translate-x-4 shadow-md"></div>
       </div>
       <div className="absolute -bottom-32 -left-28 pointer-events-none z-0">
-        <div className="w-[260px] h-[260px] sm:w-[320px] sm:h-[320px] bg-[#0d47a1] rounded-[2.5rem] -rotate-[24deg] transform translate-y-24 translate-x-2 shadow-lg"></div>
+        <div className="w-[160px] h-[160px] sm:w-[260px] sm:h-[260px] lg:w-[320px] lg:h-[320px] bg-[#0d47a1] rounded-[2rem] sm:rounded-[2.5rem] -rotate-[24deg] transform translate-y-24 translate-x-2 shadow-lg"></div>
       </div>
 
-      {/* Constellation Geometric Mesh (Connecting Nodes and Delicate Lines) */}
-      <div className="absolute inset-x-0 bottom-0 h-64 sm:h-80 pointer-events-none z-0 opacity-40 overflow-hidden">
+      {/* Constellation Geometric Mesh */}
+      <div className="absolute inset-x-0 bottom-0 h-36 sm:h-64 lg:h-80 pointer-events-none z-0 opacity-35 sm:opacity-40 overflow-hidden">
         <svg
           className="w-full h-full"
           xmlns="http://www.w3.org/2000/svg"
@@ -114,70 +110,64 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </svg>
       </div>
 
-      {/* =========================================================================
-          MAIN LOGIN VIEWPORT (Aligned to top and elevated)
-         ========================================================================= */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 sm:px-12 flex flex-col lg:flex-row items-center lg:items-start justify-between gap-10 lg:gap-14 pt-8 sm:pt-12 lg:pt-16 pb-12">
-        
-        {/* LEFT COLUMN: Logo Tut Wuri Handayani + SINTESA */}
-        <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left space-y-6 lg:pt-1">
-          
-          {/* Logo Tut Wuri Handayani + Brand Text: SINTESA */}
-          <div className="flex items-center gap-4">
-            <TutWuriLogo size={56} className="drop-shadow-sm" />
+      {/* MAIN LOGIN VIEWPORT: Single-screen centered on mobile, two-column on desktop */}
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-8 lg:pt-16 lg:pb-12 flex flex-col lg:flex-row items-center lg:items-start justify-center lg:justify-between gap-4 sm:gap-7 lg:gap-14">
+        {/* LEFT COLUMN (Desktop) / COMPACT TOP BRAND LOCKUP (Mobile) */}
+        <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left lg:space-y-6 lg:pt-1">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <TutWuriLogo size={44} className="drop-shadow-sm lg:hidden shrink-0" />
+            <TutWuriLogo size={56} className="drop-shadow-sm hidden lg:block shrink-0" />
 
             <div className="flex flex-col text-left">
-              <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 leading-none">
+              <span className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-slate-900 leading-none">
                 SINTESA
               </span>
-              <span className="text-xs sm:text-sm font-medium text-slate-600 mt-1 tracking-tight">
+              <span className="text-[11px] sm:text-xs lg:text-sm font-medium text-slate-600 mt-1 tracking-tight">
                 Sistem Informasi Tes dan Asesmen
               </span>
             </div>
           </div>
 
-          {/* Welcome Heading & Optimized Description */}
-          <div className="space-y-3">
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold text-slate-900 leading-[1.15] tracking-tight">
+          {/* Full Welcome Hero Heading & Description (Desktop only so mobile stays in one clean screen) */}
+          <div className="hidden lg:block space-y-3">
+            <h1 className="text-[42px] font-bold text-slate-900 leading-[1.15] tracking-tight">
               Selamat Datang Di
             </h1>
-            <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#0288d1] leading-[1.15] tracking-tight">
+            <h2 className="text-[42px] font-extrabold text-[#0288d1] leading-[1.15] tracking-tight">
               CBT SINTESA
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 max-w-lg leading-relaxed font-normal pt-1">
+            <p className="text-base text-slate-600 max-w-lg leading-relaxed font-normal pt-1">
               Sistem Informasi Tes dan Asesmen terpadu berbasis digital untuk pelaksanaan ujian yang tertib, objektif, dan transparan dengan sistem autentikasi multi-peran serta isolasi data per satuan pendidikan.
             </p>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: The Floating White Sign In Card (Production Ready) */}
-        <div className="w-full lg:w-[410px] max-w-md mx-auto lg:mx-0">
-          <div className="bg-white rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.08)] border border-slate-100/90 p-8 sm:p-9">
-            
+        {/* RIGHT COLUMN: Floating White Sign In Card */}
+        <div className="w-full lg:w-[410px] max-w-[400px] lg:max-w-md mx-auto lg:mx-0">
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-[0_12px_36px_rgba(0,0,0,0.08)] border border-slate-100/90 p-5 sm:p-8 lg:p-9">
             {/* Card Header: Sign In & Subtitle */}
-            <div className="text-center mb-6">
-              <h2 className="text-2xl font-bold text-slate-800 tracking-tight">
+            <div className="text-center mb-4 sm:mb-6">
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight">
                 Sign In
               </h2>
-              <p className="text-xs text-slate-400 mt-1.5">
+              <p className="text-xs text-slate-400 mt-1">
                 Masukan ID Pengguna & password anda!
               </p>
             </div>
 
             {/* Error Notification */}
             {errorMessage && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-800 animate-shake">
+              <div className="mb-3.5 p-2.5 sm:p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-800 animate-shake">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <span>{errorMessage}</span>
               </div>
             )}
 
             {/* Unified Form */}
-            <form onSubmit={handleSubmit} className="space-y-4">
-              
-              {/* FIELD 1: ID Pengguna / Username / NISN / Email */}
+            <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
+              {/* FIELD 1: ID Pengguna */}
               <div>
-                <label className="block text-xs font-normal text-slate-600 mb-1.5">
+                <label className="block text-xs font-normal text-slate-600 mb-1 sm:mb-1.5">
                   ID Pengguna
                 </label>
                 <input
@@ -186,14 +176,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   placeholder="ID Proktor / Email / NISN"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0288d1] focus:ring-1 focus:ring-[#0288d1] transition tracking-wide placeholder:text-slate-300 font-mono"
+                  className="w-full px-3.5 py-2.5 text-base sm:text-sm text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0288d1] focus:ring-1 focus:ring-[#0288d1] transition tracking-wide placeholder:text-slate-300 font-mono"
                   autoComplete="username"
                 />
               </div>
 
               {/* FIELD 2: Password with Eye Toggle */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-1 sm:mb-1.5">
                   <label className="block text-xs font-normal text-slate-600">
                     Password
                   </label>
@@ -212,13 +202,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2.5 text-sm text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0288d1] focus:ring-1 focus:ring-[#0288d1] transition tracking-wide placeholder:text-slate-300"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-base sm:text-sm text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0288d1] focus:ring-1 focus:ring-[#0288d1] transition tracking-wide placeholder:text-slate-300"
                     autoComplete="current-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 transition"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition p-1"
                     tabIndex={-1}
                     title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
                   >
@@ -235,30 +225,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full mt-2 py-3 px-4 bg-[#029be5] hover:bg-[#0288d1] active:bg-[#01579b] text-white text-sm font-semibold rounded-lg shadow-sm transition duration-150 ease-in-out disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full mt-1 sm:mt-2 py-2.5 sm:py-3 px-4 bg-[#029be5] hover:bg-[#0288d1] active:bg-[#01579b] text-white text-sm font-semibold rounded-lg shadow-sm transition duration-150 ease-in-out disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isLoading ? 'Memverifikasi Akses...' : 'Sign-In'}
               </button>
             </form>
 
             {/* Registration Link */}
-            <div className="mt-5 pt-4 border-t border-slate-100 text-center">
+            <div className="mt-4 pt-3 sm:mt-5 sm:pt-4 border-t border-slate-100 text-center">
               <span className="text-[11px] text-slate-500">
                 Sekolah belum terdaftar?{' '}
               </span>
               <button
                 type="button"
                 onClick={onGoToRegister}
-                className="text-[11px] text-[#0288d1] font-semibold hover:underline"
+                className="text-[11px] text-[#0288d1] font-semibold hover:underline cursor-pointer"
               >
                 Daftar Sekolah Baru
               </button>
             </div>
           </div>
         </div>
-
       </main>
-
     </div>
   );
 };
