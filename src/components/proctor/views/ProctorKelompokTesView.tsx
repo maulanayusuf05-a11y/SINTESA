@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { findStudentProfile } from '../../../lib/accountUtils';
 import { schoolAdminStore, ParticipantAllocation } from '../../../lib/schoolAdminStore';
 import { proctorStore } from '../../../lib/proctorStore';
-import { Layers, CheckCircle2, Trash2, Users, Power } from 'lucide-react';
+import { Student } from '../../../types/database';
+import { ArrowUpDown, RotateCcw, Search } from 'lucide-react';
 
 interface ProctorKelompokTesViewProps {
   schoolId: string;
@@ -11,16 +13,29 @@ interface ProctorKelompokTesViewProps {
   onSuccessModal?: (message: string, title?: string) => void;
 }
 
+type KelompokStatusFilter = 'all' | 'active' | 'non_active';
+type SortField = 'status' | 'kode_test' | 'username' | 'full_name' | 'kelompok';
+
+interface KelompokRow {
+  student: Student;
+  username: string;
+  kodeTest: string;
+  kelompokNumber: string;
+  sessionId: string;
+  allocation: ParticipantAllocation | null;
+  isActive: boolean;
+}
+
 export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
   schoolId,
   onToast,
   onSuccessModal,
 }) => {
-  const { user } = useAuth();
+  const { user, currentSchool } = useAuth();
 
   const exams = tenantStore.getExams(schoolId);
   const students = tenantStore.getStudents(schoolId);
-  const classes = tenantStore.getClasses(schoolId);
+  const profiles = tenantStore.getProfiles();
   const rooms = schoolAdminStore.getExamRooms(schoolId);
   const sessionSlots = schoolAdminStore.getSessionSlots(schoolId);
   const questionBanks = tenantStore.getQuestionBanks(schoolId);
@@ -31,24 +46,156 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
     exams[0] ||
     null;
 
-  const [selectedExamId, setSelectedExamId] = useState<string>(defaultExam?.id || '');
-  const [selectedSessionId, setSelectedSessionId] = useState<string>(sessionSlots[0]?.id || '');
-  const [selectedRoomId, setSelectedRoomId] = useState<string>(rooms[0]?.id || '');
-  const [selectedClassId, setSelectedClassId] = useState<string>('all');
+  // Pending filter values (before clicking Apply)
+  const [pendingStatusFilter, setPendingStatusFilter] =
+    useState<KelompokStatusFilter>('all');
+  const [pendingExamId, setPendingExamId] = useState<string>(defaultExam?.id || '');
+  const [pendingKelompokId, setPendingKelompokId] = useState<string>(
+    sessionSlots[0]?.id || '1'
+  );
+
+  // Applied filter values
+  const [appliedStatusFilter, setAppliedStatusFilter] =
+    useState<KelompokStatusFilter>('all');
+  const [appliedExamId, setAppliedExamId] = useState<string>(defaultExam?.id || '');
+  const [appliedKelompokId, setAppliedKelompokId] = useState<string>(
+    sessionSlots[0]?.id || '1'
+  );
+
+  const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [allocations, setAllocations] = useState<ParticipantAllocation[]>(() =>
     schoolAdminStore.getParticipantAllocations(schoolId)
   );
-  const [, setKelompokVersion] = useState(0);
+  const [, setVersion] = useState<number>(0);
 
-  const selectedExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortAsc, setSortAsc] = useState<boolean>(true);
+
+  const selectedExam = exams.find((e) => e.id === appliedExamId) || exams[0] || null;
   const effectiveExamId = selectedExam?.id || '';
 
-  const examAllocations = allocations.filter(
-    (a) => !effectiveExamId || a.exam_id === effectiveExamId
-  );
+  const getTestCode = (examId: string): string => {
+    const idx = exams.findIndex((e) => e.id === examId);
+    const npsnSuffix = (currentSchool?.npsn || '26').slice(-2);
+    return `SIMSINTESA${npsnSuffix}${String(Math.max(0, idx) + 1).padStart(2, '0')}`;
+  };
 
-  const ensureSessionsForStudents = (targetStudents: typeof students) => {
+  const getKelompokNumber = (sessionId: string): string => {
+    const idx = sessionSlots.findIndex((s) => s.id === sessionId);
+    return idx >= 0 ? String(idx + 1) : '1';
+  };
+
+  const handleApplyFilter = () => {
+    setAppliedStatusFilter(pendingStatusFilter);
+    setAppliedExamId(pendingExamId);
+    setAppliedKelompokId(pendingKelompokId);
+    setSelectedStudentIds([]);
+  };
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
+    }
+  };
+
+  const rows = useMemo<KelompokRow[]>(() => {
+    const testCode = effectiveExamId ? getTestCode(effectiveExamId) : 'SIMSINTESA01';
+    const defaultSlotId =
+      appliedKelompokId !== 'all'
+        ? appliedKelompokId
+        : sessionSlots[0]?.id || '1';
+
+    return students
+      .filter((st) => st.is_active !== false)
+      .map((student) => {
+        const prof = findStudentProfile(student, profiles);
+        const username = prof?.email || student.nisn;
+        const alloc =
+          allocations.find(
+            (a) =>
+              a.student_id === student.id &&
+              (!effectiveExamId || a.exam_id === effectiveExamId)
+          ) || null;
+
+        const rowSessionId = alloc?.session_id || defaultSlotId;
+        const isActive =
+          Boolean(alloc) &&
+          Boolean(effectiveExamId) &&
+          proctorStore.isKelompokActive(schoolId, effectiveExamId, rowSessionId);
+
+        return {
+          student,
+          username,
+          kodeTest: testCode,
+          kelompokNumber: getKelompokNumber(rowSessionId),
+          sessionId: rowSessionId,
+          allocation: alloc,
+          isActive,
+        };
+      });
+  }, [
+    students,
+    profiles,
+    allocations,
+    effectiveExamId,
+    appliedKelompokId,
+    sessionSlots,
+    schoolId,
+    exams,
+    currentSchool?.npsn,
+  ]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    const filtered = rows.filter((row) => {
+      const matchStatus =
+        appliedStatusFilter === 'all' ||
+        (appliedStatusFilter === 'active' ? row.isActive : !row.isActive);
+
+      const matchKelompok =
+        appliedKelompokId === 'all' ||
+        !row.allocation ||
+        row.sessionId === appliedKelompokId;
+
+      const matchQuery =
+        !q ||
+        row.username.toLowerCase().includes(q) ||
+        row.student.full_name.toLowerCase().includes(q);
+
+      return matchStatus && matchKelompok && matchQuery;
+    });
+
+    if (!sortField) return filtered;
+
+    return [...filtered].sort((a, b) => {
+      let valA = '';
+      let valB = '';
+      if (sortField === 'status') {
+        valA = a.isActive ? 'Active' : 'Non Active';
+        valB = b.isActive ? 'Active' : 'Non Active';
+      } else if (sortField === 'kode_test') {
+        valA = a.kodeTest;
+        valB = b.kodeTest;
+      } else if (sortField === 'username') {
+        valA = a.username;
+        valB = b.username;
+      } else if (sortField === 'full_name') {
+        valA = a.student.full_name;
+        valB = b.student.full_name;
+      } else {
+        valA = a.kelompokNumber;
+        valB = b.kelompokNumber;
+      }
+      const cmp = valA.localeCompare(valB, 'id', { numeric: true });
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [rows, appliedStatusFilter, appliedKelompokId, searchTerm, sortField, sortAsc]);
+
+  const ensureSessionsForStudents = (targetStudents: Student[]) => {
     if (!selectedExam) return;
     const existingSessions = tenantStore.getSessions(schoolId);
     const totalQuestions =
@@ -77,104 +224,54 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
     });
   };
 
-  const handleAssignAll = () => {
-    const room = rooms.find((r) => r.id === selectedRoomId) || rooms[0];
-    const slot = sessionSlots.find((s) => s.id === selectedSessionId) || sessionSlots[0];
-    if (!selectedExam || !room || !slot) {
-      onToast('Pastikan paket ujian, ruang, dan sesi tersedia.');
-      return;
-    }
-
-    const targetStudents = students.filter(
-      (st) =>
-        st.is_active !== false &&
-        (selectedClassId === 'all' || st.class_id === selectedClassId)
-    );
-    if (targetStudents.length === 0) {
-      onToast('Tidak ada peserta aktif pada filter kelas terpilih.');
-      return;
-    }
-
-    const activeRooms = rooms.filter((r) => r.is_active);
-    const orderedRooms = activeRooms.length > 0 ? activeRooms : [room];
-    const startIdx = Math.max(0, orderedRooms.findIndex((r) => r.id === room.id));
-    const rotatedRooms = [...orderedRooms.slice(startIdx), ...orderedRooms.slice(0, startIdx)];
-
-    const payload: Omit<ParticipantAllocation, 'id' | 'created_at'>[] = [];
-    let roomIdx = 0;
-    let seatNum = 1;
-
-    targetStudents.forEach((st) => {
-      const currentRoom = rotatedRooms[roomIdx] || room;
-      payload.push({
-        school_id: schoolId,
-        student_id: st.id,
-        student_name: st.full_name,
-        student_nisn: st.nisn,
-        class_name: st.class_name || '-',
-        exam_id: selectedExam.id,
-        exam_title: selectedExam.title,
-        room_id: currentRoom.id,
-        room_name: `${currentRoom.code} - ${currentRoom.name}`,
-        session_id: slot.id,
-        session_name: `${slot.name} (${slot.start_time}-${slot.end_time})`,
-        seat_number: `${currentRoom.code}-${String(seatNum).padStart(3, '0')}`,
-      });
-      seatNum += 1;
-      if (seatNum > currentRoom.capacity && roomIdx + 1 < rotatedRooms.length) {
-        roomIdx += 1;
-        seatNum = 1;
-      }
-    });
-
-    const next = schoolAdminStore.saveParticipantAllocationsBatch(
-      schoolId,
-      selectedExam.id,
-      payload
-    );
-    ensureSessionsForStudents(targetStudents);
-    proctorStore.setKelompokActive(schoolId, selectedExam.id, slot.id, true);
-
-    tenantStore.addAuditLog({
-      school_id: schoolId,
-      user_id: user?.id || 'proctor',
-      user_role: 'proctor',
-      user_email: user?.email || '',
-      action: 'ASSIGN_ALL_KELOMPOK_TES',
-      entity_type: 'EXAM',
-      entity_id: selectedExam.id,
-      details: {
-        exam_title: selectedExam.title,
-        session_name: slot.name,
-        assigned_count: payload.length,
-      },
-    });
-
-    setAllocations(next);
-    setKelompokVersion((v) => v + 1);
-    if (onSuccessModal) {
-      onSuccessModal('Data Kelompok Berhasil Diaktifkan');
+  const toggleSelectAll = () => {
+    if (
+      filteredRows.length > 0 &&
+      selectedStudentIds.length === filteredRows.length
+    ) {
+      setSelectedStudentIds([]);
     } else {
-      onToast(
-        `Assign All berhasil: ${payload.length} peserta diaktifkan ke ${slot.name} (${selectedExam.title}).`
-      );
+      setSelectedStudentIds(filteredRows.map((r) => r.student.id));
     }
   };
 
-  const handleAssignSelected = () => {
-    const room = rooms.find((r) => r.id === selectedRoomId) || rooms[0];
-    const slot = sessionSlots.find((s) => s.id === selectedSessionId) || sessionSlots[0];
-    if (!selectedExam || !room || !slot || selectedStudentIds.length === 0) {
-      onToast('Pilih ujian, ruang, sesi, dan centang minimal 1 peserta.');
+  const toggleSelectStudent = (studentId: string) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(studentId)
+        ? prev.filter((id) => id !== studentId)
+        : [...prev, studentId]
+    );
+  };
+
+  const handleAssign = () => {
+    if (!selectedExam) {
+      onToast('Belum ada paket tes yang tersedia.');
+      return;
+    }
+    if (selectedStudentIds.length === 0) {
+      onToast('Centang minimal 1 peserta untuk di-Assign.');
       return;
     }
 
-    const chosen = students.filter((st) => selectedStudentIds.includes(st.id));
-    const currentInRoom = examAllocations.filter(
-      (a) => a.room_id === room.id && a.session_id === slot.id
+    const targetSlot =
+      sessionSlots.find((s) => s.id === appliedKelompokId) || sessionSlots[0];
+    const defaultRoom = rooms.find((r) => r.is_active) || rooms[0];
+    if (!targetSlot || !defaultRoom) {
+      onToast('Pastikan sesi dan ruang ujian telah tersedia.');
+      return;
+    }
+
+    const chosenStudents = students.filter((st) =>
+      selectedStudentIds.includes(st.id)
+    );
+    const currentInRoom = allocations.filter(
+      (a) =>
+        a.exam_id === selectedExam.id &&
+        a.room_id === defaultRoom.id &&
+        a.session_id === targetSlot.id
     ).length;
 
-    const payload = chosen.map((st, idx) => ({
+    const payload = chosenStudents.map((st, idx) => ({
       school_id: schoolId,
       student_id: st.id,
       student_name: st.full_name,
@@ -182,11 +279,11 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
       class_name: st.class_name || '-',
       exam_id: selectedExam.id,
       exam_title: selectedExam.title,
-      room_id: room.id,
-      room_name: `${room.code} - ${room.name}`,
-      session_id: slot.id,
-      session_name: `${slot.name} (${slot.start_time}-${slot.end_time})`,
-      seat_number: `${room.code}-${String(currentInRoom + idx + 1).padStart(3, '0')}`,
+      room_id: defaultRoom.id,
+      room_name: `${defaultRoom.code} - ${defaultRoom.name}`,
+      session_id: targetSlot.id,
+      session_name: `${targetSlot.name} (${targetSlot.start_time}-${targetSlot.end_time})`,
+      seat_number: `${defaultRoom.code}-${String(currentInRoom + idx + 1).padStart(3, '0')}`,
     }));
 
     const next = schoolAdminStore.saveParticipantAllocationsBatch(
@@ -194,368 +291,377 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
       selectedExam.id,
       payload
     );
-    ensureSessionsForStudents(chosen);
-    proctorStore.setKelompokActive(schoolId, selectedExam.id, slot.id, true);
+    ensureSessionsForStudents(chosenStudents);
+    proctorStore.setKelompokActive(schoolId, selectedExam.id, targetSlot.id, true);
+
+    tenantStore.addAuditLog({
+      school_id: schoolId,
+      user_id: user?.id || 'proctor',
+      user_role: 'proctor',
+      user_email: user?.email || '',
+      action: 'ASSIGN_KELOMPOK_TES',
+      entity_type: 'EXAM',
+      entity_id: selectedExam.id,
+      details: {
+        exam_title: selectedExam.title,
+        session_name: targetSlot.name,
+        assigned_count: payload.length,
+      },
+    });
 
     setAllocations(next);
     setSelectedStudentIds([]);
-    setKelompokVersion((v) => v + 1);
+    setVersion((v) => v + 1);
     if (onSuccessModal) {
       onSuccessModal('Data Kelompok Berhasil Diaktifkan');
     } else {
-      onToast(`${payload.length} peserta terpilih dialokasikan ke ${slot.name} · ${room.name}.`);
+      onToast(`${payload.length} peserta berhasil di-Assign ke Kelompok ${getKelompokNumber(targetSlot.id)}.`);
     }
   };
 
-  const handleToggleKelompokActive = (sessionId: string, nextActive: boolean) => {
-    if (!effectiveExamId) return;
-    proctorStore.setKelompokActive(schoolId, effectiveExamId, sessionId, nextActive);
-    setKelompokVersion((v) => v + 1);
-    const slotName = sessionSlots.find((s) => s.id === sessionId)?.name || 'Kelompok';
-    if (nextActive && onSuccessModal) {
-      onSuccessModal('Data Kelompok Berhasil Diaktifkan');
+  const handleUnassign = () => {
+    if (selectedStudentIds.length === 0) {
+      onToast('Centang minimal 1 peserta untuk di-Unassign.');
+      return;
+    }
+
+    const targets = filteredRows.filter(
+      (r) => selectedStudentIds.includes(r.student.id) && r.allocation
+    );
+    if (targets.length === 0) {
+      onToast('Peserta terpilih belum berstatus Active / Assigned.');
+      return;
+    }
+
+    targets.forEach((row) => {
+      if (row.allocation) {
+        schoolAdminStore.deleteParticipantAllocation(row.allocation.id);
+      }
+    });
+
+    tenantStore.addAuditLog({
+      school_id: schoolId,
+      user_id: user?.id || 'proctor',
+      user_role: 'proctor',
+      user_email: user?.email || '',
+      action: 'UNASSIGN_KELOMPOK_TES',
+      entity_type: 'EXAM',
+      entity_id: effectiveExamId,
+      details: { unassigned_count: targets.length },
+    });
+
+    setAllocations(schoolAdminStore.getParticipantAllocations(schoolId));
+    setSelectedStudentIds([]);
+    setVersion((v) => v + 1);
+    if (onSuccessModal) {
+      onSuccessModal(`${targets.length} peserta berhasil di-Unassign dari kelompok tes.`);
     } else {
-      onToast(`${slotName} ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      onToast(`${targets.length} peserta berhasil di-Unassign.`);
     }
   };
 
-  const handleRemoveAllocation = (id: string) => {
-    schoolAdminStore.deleteParticipantAllocation(id);
-    setAllocations(schoolAdminStore.getParticipantAllocations(schoolId));
-  };
+  const handleResetSelected = () => {
+    if (selectedStudentIds.length === 0) {
+      onToast('Centang minimal 1 peserta untuk di-Reset.');
+      return;
+    }
 
-  const handleClearExamAllocations = () => {
-    if (!effectiveExamId) return;
-    schoolAdminStore.clearParticipantAllocationsForExam(schoolId, effectiveExamId);
-    setAllocations(schoolAdminStore.getParticipantAllocations(schoolId));
-    onToast('Alokasi kelompok tes pada paket ujian ini telah dikosongkan.');
-  };
+    const existingSessions = tenantStore.getSessions(schoolId);
+    let resetCount = 0;
 
-  const allocatedIds = new Set(examAllocations.map((a) => a.student_id));
-  const unassignedStudents = students.filter(
-    (st) =>
-      st.is_active !== false &&
-      !allocatedIds.has(st.id) &&
-      (selectedClassId === 'all' || st.class_id === selectedClassId)
-  );
+    selectedStudentIds.forEach((studentId) => {
+      const st = students.find((s) => s.id === studentId);
+      if (!st) return;
+
+      const targetSession =
+        existingSessions.find(
+          (s) => s.student_id === studentId && (!effectiveExamId || s.exam_id === effectiveExamId)
+        ) || null;
+
+      if (targetSession) {
+        tenantStore.updateSession({
+          ...targetSession,
+          status: 'not_started',
+          finished_by_admin: false,
+          ip_address: undefined,
+          browser_info: undefined,
+          remaining_seconds:
+            targetSession.remaining_seconds > 0
+              ? targetSession.remaining_seconds
+              : (selectedExam?.duration_minutes || 60) * 60,
+        });
+      }
+
+      proctorStore.addResetRequest({
+        school_id: schoolId,
+        session_id: targetSession?.id || generateUuid(),
+        student_id: st.id,
+        student_name: st.full_name,
+        student_nisn: st.nisn,
+        class_name: st.class_name || '-',
+        exam_id: effectiveExamId,
+        exam_title: selectedExam?.title || '-',
+        reason: 'Reset peserta dari menu Kelompok Tes',
+        requested_by: user?.full_name || 'Proktor',
+        status: 'approved',
+        resolved_by: user?.full_name || 'Proktor',
+        resolved_at: new Date().toISOString(),
+      });
+      resetCount += 1;
+    });
+
+    setSelectedStudentIds([]);
+    setVersion((v) => v + 1);
+    if (onSuccessModal) {
+      onSuccessModal(`Reset sesi untuk ${resetCount} peserta berhasil diproses.`);
+    } else {
+      onToast(`Reset sesi untuk ${resetCount} peserta berhasil diproses.`);
+    }
+  };
 
   return (
     <div className="space-y-5">
-      {/* 1. Kelompok Tes Control Card */}
-      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div>
-            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[#0095ff]" />
-              <span>Kelompok Tes &amp; Assign Peserta</span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Atur pembagian kelompok sesi dan ruang ujian serta aktifkan peserta agar dapat login ke halaman tes.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleAssignAll}
-            disabled={!selectedExam || students.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold shadow-xs transition whitespace-nowrap shrink-0 disabled:opacity-50"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Assign All Peserta</span>
-          </button>
-        </div>
-
-        {/* Selectors */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Paket Ujian</label>
+      {/* Filter Block (Matches uploaded screenshot 1: Status, 2: Kode Tes, 3: Kelompok, 4: Apply) */}
+      <div className="space-y-2.5">
+        <h2 className="text-sm font-semibold text-slate-700">Filter</h2>
+        <div className="flex flex-wrap items-end gap-3 text-xs">
+          <div className="w-full sm:w-52">
+            <label
+              htmlFor="kelompok-status-filter"
+              className="block font-medium text-slate-600 mb-1.5"
+            >
+              Status
+            </label>
             <select
-              value={effectiveExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-800"
+              id="kelompok-status-filter"
+              value={pendingStatusFilter}
+              onChange={(e) =>
+                setPendingStatusFilter(e.target.value as KelompokStatusFilter)
+              }
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-700 font-medium focus:outline-none focus:border-[#0095ff]"
+            >
+              <option value="all">Semua</option>
+              <option value="active">Aktif</option>
+              <option value="non_active">Non Aktif</option>
+            </select>
+          </div>
+
+          <div className="w-full sm:w-56">
+            <label
+              htmlFor="kelompok-kode-tes-filter"
+              className="block font-medium text-slate-600 mb-1.5"
+            >
+              Kode Tes
+            </label>
+            <select
+              id="kelompok-kode-tes-filter"
+              value={pendingExamId}
+              onChange={(e) => setPendingExamId(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-700 font-medium focus:outline-none focus:border-[#0095ff]"
             >
               {exams.length === 0 ? (
-                <option value="">Belum ada paket ujian</option>
+                <option value="">Belum ada Kode Tes</option>
               ) : (
                 exams.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.title}
+                    {getTestCode(ex.id)}
                   </option>
                 ))
               )}
             </select>
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Kelompok / Sesi</label>
-            <select
-              value={selectedSessionId}
-              onChange={(e) => setSelectedSessionId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-800"
+          <div className="w-full sm:w-52">
+            <label
+              htmlFor="kelompok-group-filter"
+              className="block font-medium text-slate-600 mb-1.5"
             >
-              {sessionSlots.map((slot) => (
+              Kelompok
+            </label>
+            <select
+              id="kelompok-group-filter"
+              value={pendingKelompokId}
+              onChange={(e) => setPendingKelompokId(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-700 font-medium focus:outline-none focus:border-[#0095ff]"
+            >
+              <option value="all">Semua</option>
+              {sessionSlots.map((slot, idx) => (
                 <option key={slot.id} value={slot.id}>
-                  {slot.name} ({slot.start_time} - {slot.end_time})
+                  {idx + 1}
                 </option>
               ))}
             </select>
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Ruang Ujian</label>
-            <select
-              value={selectedRoomId}
-              onChange={(e) => setSelectedRoomId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-800"
-            >
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.code} - {r.name} (Kapasitas {r.capacity})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Filter Kelas</label>
-            <select
-              value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-800"
-            >
-              <option value="all">Semua Kelas</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Summary per Kelompok / Sesi */}
-        <div className="pt-1">
-          <h2 className="text-xs font-bold text-slate-800 mb-2.5">
-            Ringkasan Status Kelompok Tes
-          </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
-                  <th className="py-3 px-3 rounded-l-md">Kelompok / Sesi</th>
-                  <th className="py-3 px-3">Jadwal Waktu</th>
-                  <th className="py-3 px-3">Peserta Terdaftar di Sesi</th>
-                  <th className="py-3 px-3">Status Aktivasi</th>
-                  <th className="py-3 px-3 rounded-r-md text-right">Pengaturan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {sessionSlots.map((slot) => {
-                  const countInSlot = examAllocations.filter(
-                    (a) => a.session_id === slot.id
-                  ).length;
-                  const isActive = effectiveExamId
-                    ? proctorStore.isKelompokActive(schoolId, effectiveExamId, slot.id)
-                    : slot.is_active;
-
-                  return (
-                    <tr key={slot.id} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3 font-bold text-slate-900">{slot.name}</td>
-                      <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">
-                        {slot.start_time} - {slot.end_time} WIB
-                      </td>
-                      <td className="py-2.5 px-3 font-bold text-slate-900 tabular-nums">
-                        {countInSlot} Siswa
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}
-                        >
-                          {isActive ? 'Aktif & Assigned' : 'Non-Aktif'}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleKelompokActive(slot.id, !isActive)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold border transition whitespace-nowrap ${
-                            isActive
-                              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
-                              : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-                          }`}
-                        >
-                          <Power className="w-3 h-3" />
-                          <span>{isActive ? 'Nonaktifkan' : 'Aktifkan'}</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <button
+            type="button"
+            onClick={handleApplyFilter}
+            className="px-6 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white font-semibold rounded-md shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Apply
+          </button>
         </div>
       </div>
 
-      {/* 2. Split Panel: Belum Masuk Kelompok & Daftar Peserta Ter-Assign */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Unassigned Students */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-blue-600" />
-                <span>Peserta Belum Masuk Kelompok ({unassignedStudents.length})</span>
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Centang siswa untuk dimasukkan ke ruang &amp; sesi terpilih.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleAssignSelected}
-              disabled={selectedStudentIds.length === 0}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              Assign Terpilih ({selectedStudentIds.length})
-            </button>
+      {/* Main White Card: Search + Unassign/Assign/Reset + Table */}
+      <div className="bg-white rounded-md border border-slate-200/80 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search by Username atau Nama Peserta"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-[#0095ff]"
+            />
           </div>
 
-          <div className="max-h-80 overflow-y-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="sticky top-0">
-                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
-                  <th className="py-2.5 px-3 rounded-l-md w-8">
-                    <input
-                      type="checkbox"
-                      checked={
-                        unassignedStudents.length > 0 &&
-                        selectedStudentIds.length === unassignedStudents.length
-                      }
-                      onChange={() => {
-                        if (selectedStudentIds.length === unassignedStudents.length) {
-                          setSelectedStudentIds([]);
-                        } else {
-                          setSelectedStudentIds(unassignedStudents.map((s) => s.id));
-                        }
-                      }}
-                    />
-                  </th>
-                  <th className="py-2.5 px-3">NISN</th>
-                  <th className="py-2.5 px-3">Nama Siswa</th>
-                  <th className="py-2.5 px-3 rounded-r-md">Kelas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {unassignedStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-500">
-                      Seluruh peserta aktif sudah dialokasikan ke kelompok tes.
-                    </td>
-                  </tr>
-                ) : (
-                  unassignedStudents.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-50">
-                      <td className="py-2 px-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedStudentIds.includes(st.id)}
-                          onChange={() =>
-                            setSelectedStudentIds((prev) =>
-                              prev.includes(st.id)
-                                ? prev.filter((x) => x !== st.id)
-                                : [...prev, st.id]
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="py-2 px-3 font-mono tabular-nums text-slate-700">
-                        {st.nisn}
-                      </td>
-                      <td className="py-2 px-3 font-semibold text-slate-900">{st.full_name}</td>
-                      <td className="py-2 px-3 text-slate-600">{st.class_name || '-'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleUnassign}
+              className="px-4 py-2 rounded-md border border-blue-200 bg-white hover:bg-blue-50 text-[#0095ff] text-xs font-semibold transition whitespace-nowrap cursor-pointer"
+            >
+              Unassign
+            </button>
+            <button
+              type="button"
+              onClick={handleAssign}
+              className="px-4 py-2 rounded-md bg-[#0095ff] hover:bg-[#0080e0] text-white text-xs font-semibold shadow-xs transition whitespace-nowrap cursor-pointer"
+            >
+              Assign
+            </button>
+            <button
+              type="button"
+              onClick={handleResetSelected}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#f1416c] hover:bg-[#d9214e] text-white text-xs font-semibold shadow-xs transition whitespace-nowrap cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
           </div>
         </div>
 
-        {/* Allocated Students */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Daftar Alokasi Kelompok Tes ({examAllocations.length})
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Peserta aktif beserta nomor kursi, ruang, dan sesi ujiannya.
-              </p>
-            </div>
-            {examAllocations.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearExamAllocations}
-                className="px-2.5 py-1.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0"
-              >
-                Kosongkan Semua
-              </button>
-            )}
-          </div>
-
-          <div className="max-h-80 overflow-y-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="sticky top-0">
-                <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
-                  <th className="py-2.5 px-3 rounded-l-md">Kursi</th>
-                  <th className="py-2.5 px-3">Peserta</th>
-                  <th className="py-2.5 px-3">Ruang &amp; Sesi</th>
-                  <th className="py-2.5 px-3 rounded-r-md text-right">Hapus</th>
+        {/* Table with exact columns from screenshot */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#f1f4f8] text-slate-700 font-bold text-[12px] border-b border-slate-200">
+                <th className="py-3 px-4 w-12">
+                  <input
+                    type="checkbox"
+                    checked={
+                      filteredRows.length > 0 &&
+                      selectedStudentIds.length === filteredRows.length
+                    }
+                    onChange={toggleSelectAll}
+                    aria-label="Pilih semua peserta"
+                    className="rounded border-slate-300 text-[#0095ff] focus:ring-[#0095ff] cursor-pointer"
+                  />
+                </th>
+                <th className="py-3 px-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('status')}
+                    className="inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>Status</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('kode_test')}
+                    className="inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>Kode Test</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('username')}
+                    className="inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>Username</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('full_name')}
+                    className="inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>Nama Peserta</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4 text-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('kelompok')}
+                    className="inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>Kelompok</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                    Tidak ada data peserta yang sesuai dengan filter saat ini.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {examAllocations.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-500">
-                      Belum ada peserta yang dialokasikan. Klik "Assign All Peserta" di atas.
-                    </td>
-                  </tr>
-                ) : (
-                  examAllocations.map((alloc) => (
-                    <tr key={alloc.id} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 font-mono font-bold text-blue-700">
-                        {alloc.seat_number}
+              ) : (
+                filteredRows.map((row) => {
+                  const isChecked = selectedStudentIds.includes(row.student.id);
+                  return (
+                    <tr key={row.student.id} className="hover:bg-slate-50/70 transition">
+                      <td className="py-3.5 px-4">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectStudent(row.student.id)}
+                          aria-label={`Pilih ${row.student.full_name}`}
+                          className="rounded border-slate-300 text-[#0095ff] focus:ring-[#0095ff] cursor-pointer"
+                        />
                       </td>
-                      <td className="py-2 px-3">
-                        <div className="font-semibold text-slate-900">{alloc.student_name}</div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {alloc.student_nisn} · {alloc.class_name}
-                        </div>
+                      <td className="py-3.5 px-4">
+                        {row.isActive ? (
+                          <span className="inline-block px-4 py-1.5 rounded bg-emerald-50 text-emerald-700 text-xs font-medium text-center min-w-[104px]">
+                            Active
+                          </span>
+                        ) : (
+                          <span className="inline-block px-4 py-1.5 rounded bg-[#ffe4e6] text-[#e11d48] text-xs font-medium text-center min-w-[104px]">
+                            Non Active
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2 px-3">
-                        <div className="text-slate-800 font-medium">{alloc.room_name}</div>
-                        <div className="text-[11px] text-slate-500">{alloc.session_name}</div>
+                      <td className="py-3.5 px-4 font-mono text-slate-700">
+                        {row.kodeTest}
                       </td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveAllocation(alloc.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                          title="Keluarkan dari kelompok"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
+                        {row.username}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-800 uppercase font-medium">
+                        {row.student.full_name}
+                      </td>
+                      <td className="py-3.5 px-4 text-center font-mono tabular-nums text-slate-700">
+                        {row.kelompokNumber}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
