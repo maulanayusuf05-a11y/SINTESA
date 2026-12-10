@@ -257,6 +257,8 @@ export interface ExamSession {
   remaining_seconds: number;
   ip_address?: string;
   browser_info?: string;
+  finished_by_admin?: boolean;
+  sub_test_name?: string;
   created_at: string;
   // joined
   student_name?: string;

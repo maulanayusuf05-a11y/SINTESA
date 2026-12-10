@@ -42,7 +42,7 @@ const PROCTOR_NAV_ITEMS: NavMenuItem[] = [
   {
     key: 'status_peserta',
     label: 'Status Peserta',
-    breadcrumbSub: 'List Status Peserta',
+    breadcrumbSub: 'Status Peserta',
     icon: ClipboardList,
   },
   {

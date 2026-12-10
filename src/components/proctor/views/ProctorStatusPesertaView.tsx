@@ -1,20 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
-import { schoolAdminStore } from '../../../lib/schoolAdminStore';
+import { findStudentProfile } from '../../../lib/accountUtils';
 import { proctorStore } from '../../../lib/proctorStore';
 import { ExamSession, Student } from '../../../types/database';
-import {
-  Activity,
-  CheckCircle2,
-  Clock,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  Square,
-  AlertTriangle,
-  Users,
-} from 'lucide-react';
+import { ArrowUpDown, Search, AlertTriangle } from 'lucide-react';
 
 interface ProctorStatusPesertaViewProps {
   schoolId: string;
@@ -22,176 +12,174 @@ interface ProctorStatusPesertaViewProps {
   onSuccessModal?: (message: string, title?: string) => void;
 }
 
-interface MergedParticipantRow {
-  student: Student;
-  session: ExamSession | null;
-  roomLabel: string;
-  sessionSlotLabel: string;
-  seatNumber: string;
-  status: 'not_started' | 'in_progress' | 'submitted' | 'graded';
-  answeredCount: number;
-  totalQuestions: number;
-  remainingSeconds: number;
-}
+type StatusTestFilterValue =
+  | 'all'
+  | 'in_progress'
+  | 'submitted'
+  | 'login'
+  | 'admin_finished';
 
-const formatSeconds = (secs: number): string => {
-  const safe = Math.max(0, Math.floor(secs));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-};
+type SortField = 'username' | 'full_name' | 'sub_test' | 'status';
+
+interface ParticipantStatusRow {
+  student: Student;
+  username: string;
+  subTestName: string;
+  session: ExamSession | null;
+  statusKey: Exclude<StatusTestFilterValue, 'all'>;
+}
 
 export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> = ({
   schoolId,
   onToast,
   onSuccessModal,
 }) => {
-  const { user, syncAllFromSupabase } = useAuth();
+  const { user } = useAuth();
 
   const exams = tenantStore.getExams(schoolId);
-  const classes = tenantStore.getClasses(schoolId);
-  const sessionSlots = schoolAdminStore.getSessionSlots(schoolId);
-
-  const defaultExam =
+  const profiles = tenantStore.getProfiles();
+  const activeExam =
     exams.find((e) => e.status === 'ongoing') ||
     exams.find((e) => e.status === 'scheduled') ||
     exams[0] ||
     null;
 
-  const [selectedExamId, setSelectedExamId] = useState<string>(defaultExam?.id || '');
-  const [classFilter, setClassFilter] = useState<string>('all');
-  const [slotFilter, setSlotFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-
-  const [students, setStudents] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
+  const [students] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
   const [sessions, setSessions] = useState<ExamSession[]>(() =>
     tenantStore.getSessions(schoolId)
   );
-  const [allocations, setAllocations] = useState(() =>
-    schoolAdminStore.getParticipantAllocations(schoolId)
-  );
+
+  // Filter state: dropdown selection + Apply button
+  const [pendingStatusFilter, setPendingStatusFilter] =
+    useState<StatusTestFilterValue>('all');
+  const [appliedStatusFilter, setAppliedStatusFilter] =
+    useState<StatusTestFilterValue>('all');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+
+  // Table sort state
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortAsc, setSortAsc] = useState<boolean>(true);
 
   const [confirmModal, setConfirmModal] = useState<{
     type: 'reset' | 'force_submit';
-    row: MergedParticipantRow;
+    row: ParticipantStatusRow;
   } | null>(null);
 
-  const selectedExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
-  const effectiveExamId = selectedExam?.id || '';
-
-  const refreshData = async (syncCloud = false) => {
-    setIsRefreshing(true);
-    try {
-      if (syncCloud) {
-        await syncAllFromSupabase();
-      }
-      setStudents(tenantStore.getStudents(schoolId));
-      setSessions(tenantStore.getSessions(schoolId));
-      setAllocations(schoolAdminStore.getParticipantAllocations(schoolId));
-    } finally {
-      setIsRefreshing(false);
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
     }
   };
 
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const timer = setInterval(() => {
-      refreshData(true);
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [autoRefresh, schoolId]);
+  const handleApplyFilter = () => {
+    setAppliedStatusFilter(pendingStatusFilter);
+  };
 
-  const examBanks = tenantStore.getQuestionBanks(schoolId);
-  const bankTotalQuestions = selectedExam
-    ? examBanks.find((b) => b.id === selectedExam.question_bank_id)?.total_questions || 0
-    : 0;
+  const rows = useMemo<ParticipantStatusRow[]>(() => {
+    return students
+      .filter((st) => st.is_active !== false)
+      .map((student) => {
+        const session =
+          sessions.find(
+            (s) => s.student_id === student.id && (!activeExam || s.exam_id === activeExam.id)
+          ) ||
+          sessions.find((s) => s.student_id === student.id) ||
+          null;
 
-  // Merge registered students + sessions + room allocations for the selected exam
-  const mergedRows: MergedParticipantRow[] = students
-    .filter((st) => st.is_active !== false)
-    .map((student) => {
-      const session =
-        sessions.find(
-          (s) =>
-            s.student_id === student.id &&
-            (!effectiveExamId || s.exam_id === effectiveExamId)
-        ) || null;
-      const alloc =
-        allocations.find(
-          (a) =>
-            a.student_id === student.id &&
-            (!effectiveExamId || a.exam_id === effectiveExamId)
-        ) || null;
+        const linkedExam = session
+          ? exams.find((e) => e.id === session.exam_id) || activeExam
+          : activeExam;
 
-      const status = session?.status || 'not_started';
-      const totalQ =
-        session?.total_questions && session.total_questions > 0
-          ? session.total_questions
-          : bankTotalQuestions;
-      const answered = session?.answered_count || 0;
-      const remSec =
-        session?.remaining_seconds ??
-        (selectedExam ? selectedExam.duration_minutes * 60 : 3600);
+        const prof = findStudentProfile(student, profiles);
+        const username = prof?.email || student.nisn;
+        const subTestName =
+          session?.sub_test_name ||
+          linkedExam?.subject_name ||
+          linkedExam?.title ||
+          '-';
 
-      return {
-        student,
-        session,
-        roomLabel: alloc?.room_name || '-',
-        sessionSlotLabel: alloc?.session_name || '-',
-        seatNumber: alloc?.seat_number || '-',
-        status,
-        answeredCount: answered,
-        totalQuestions: totalQ,
-        remainingSeconds: remSec,
-      };
+        let statusKey: Exclude<StatusTestFilterValue, 'all'> = 'login';
+        if (session?.status === 'in_progress') {
+          statusKey = 'in_progress';
+        } else if (session?.status === 'submitted' || session?.status === 'graded') {
+          statusKey = session.finished_by_admin ? 'admin_finished' : 'submitted';
+        } else {
+          statusKey = 'login';
+        }
+
+        return {
+          student,
+          username,
+          subTestName,
+          session,
+          statusKey,
+        };
+      });
+  }, [students, sessions, exams, activeExam, profiles]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    const filtered = rows.filter((row) => {
+      const matchStatus =
+        appliedStatusFilter === 'all' || row.statusKey === appliedStatusFilter;
+      const matchQuery =
+        !q ||
+        row.username.toLowerCase().includes(q) ||
+        row.student.full_name.toLowerCase().includes(q);
+      return matchStatus && matchQuery;
     });
 
-  const filteredRows = mergedRows.filter((row) => {
-    const q = searchTerm.toLowerCase().trim();
-    const matchQuery =
-      !q ||
-      row.student.full_name.toLowerCase().includes(q) ||
-      row.student.nisn.toLowerCase().includes(q) ||
-      (row.student.class_name || '').toLowerCase().includes(q);
+    if (!sortField) return filtered;
 
-    const matchClass = classFilter === 'all' || row.student.class_id === classFilter;
-    const matchSlot =
-      slotFilter === 'all' ||
-      row.sessionSlotLabel.toLowerCase().includes(slotFilter.toLowerCase());
-    const matchStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'submitted'
-        ? row.status === 'submitted' || row.status === 'graded'
-        : row.status === statusFilter);
+    return [...filtered].sort((a, b) => {
+      let valA = '';
+      let valB = '';
+      if (sortField === 'username') {
+        valA = a.username;
+        valB = b.username;
+      } else if (sortField === 'full_name') {
+        valA = a.student.full_name;
+        valB = b.student.full_name;
+      } else if (sortField === 'sub_test') {
+        valA = a.subTestName;
+        valB = b.subTestName;
+      } else {
+        valA = a.statusKey;
+        valB = b.statusKey;
+      }
+      const cmp = valA.localeCompare(valB, 'id');
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [rows, appliedStatusFilter, searchTerm, sortField, sortAsc]);
 
-    return matchQuery && matchClass && matchSlot && matchStatus;
-  });
-
-  const handleResetLogin = (row: MergedParticipantRow) => {
+  const handleResetLogin = (row: ParticipantStatusRow) => {
+    const examId = row.session?.exam_id || activeExam?.id || '';
     const targetSession: ExamSession = row.session
       ? {
           ...row.session,
           status: 'not_started',
+          finished_by_admin: false,
           ip_address: undefined,
           browser_info: undefined,
           remaining_seconds:
             row.session.remaining_seconds > 0
               ? row.session.remaining_seconds
-              : (selectedExam?.duration_minutes || 60) * 60,
+              : (activeExam?.duration_minutes || 60) * 60,
         }
       : {
           id: generateUuid(),
           school_id: schoolId,
-          exam_id: effectiveExamId,
+          exam_id: examId,
           student_id: row.student.id,
           student_name: row.student.full_name,
           student_nisn: row.student.nisn,
           class_name: row.student.class_name,
           status: 'not_started',
-          remaining_seconds: (selectedExam?.duration_minutes || 60) * 60,
+          finished_by_admin: false,
+          remaining_seconds: (activeExam?.duration_minutes || 60) * 60,
           created_at: new Date().toISOString(),
         };
 
@@ -203,8 +191,8 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
       student_name: row.student.full_name,
       student_nisn: row.student.nisn,
       class_name: row.student.class_name || '-',
-      exam_id: effectiveExamId,
-      exam_title: selectedExam?.title || '-',
+      exam_id: examId,
+      exam_title: activeExam?.title || '-',
       reason: 'Reset langsung oleh Proktor pada Status Peserta',
       requested_by: user?.full_name || 'Proktor',
       status: 'approved',
@@ -228,7 +216,9 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
     setSessions(tenantStore.getSessions(schoolId));
     setConfirmModal(null);
     if (onSuccessModal) {
-      onSuccessModal(`Reset login untuk ${row.student.full_name} berhasil. Peserta dapat login kembali.`);
+      onSuccessModal(
+        `Reset login untuk ${row.student.full_name} berhasil. Peserta dapat login kembali.`
+      );
     } else {
       onToast(
         `Reset login untuk ${row.student.full_name} berhasil. Peserta dapat login kembali.`
@@ -236,27 +226,30 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
     }
   };
 
-  const handleForceSubmit = (row: MergedParticipantRow) => {
+  const handleForceSubmit = (row: ParticipantStatusRow) => {
+    const examId = row.session?.exam_id || activeExam?.id || '';
     const targetSession: ExamSession = row.session
       ? {
           ...row.session,
           status: 'submitted',
+          finished_by_admin: true,
           finished_at: new Date().toISOString(),
           remaining_seconds: 0,
         }
       : {
           id: generateUuid(),
           school_id: schoolId,
-          exam_id: effectiveExamId,
+          exam_id: examId,
           student_id: row.student.id,
           student_name: row.student.full_name,
           student_nisn: row.student.nisn,
           class_name: row.student.class_name,
           status: 'submitted',
+          finished_by_admin: true,
           finished_at: new Date().toISOString(),
           remaining_seconds: 0,
           answered_count: 0,
-          total_questions: bankTotalQuestions,
+          total_questions: 0,
           created_at: new Date().toISOString(),
         };
 
@@ -275,267 +268,201 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
     setSessions(tenantStore.getSessions(schoolId));
     setConfirmModal(null);
     if (onSuccessModal) {
-      onSuccessModal(`Status peserta ${row.student.full_name} berhasil ditandai Selesai.`);
+      onSuccessModal(`Tes untuk ${row.student.full_name} berhasil diselesaikan admin.`);
     } else {
-      onToast(`Status peserta ${row.student.full_name} ditandai Selesai.`);
+      onToast(`Tes untuk ${row.student.full_name} berhasil diselesaikan admin.`);
     }
   };
 
-  const countInProgress = mergedRows.filter((r) => r.status === 'in_progress').length;
-  const countSubmitted = mergedRows.filter(
-    (r) => r.status === 'submitted' || r.status === 'graded'
-  ).length;
-  const countNotStarted = mergedRows.filter((r) => r.status === 'not_started').length;
+  const renderStatusBadge = (statusKey: ParticipantStatusRow['statusKey']) => {
+    if (statusKey === 'in_progress') {
+      return (
+        <span className="inline-block px-3.5 py-2 rounded bg-[#ffe4e6] text-[#e11d48] text-xs font-medium leading-tight text-center min-w-[118px]">
+          Test Sedang
+          <br />
+          Dikerjakan
+        </span>
+      );
+    }
+    if (statusKey === 'submitted') {
+      return (
+        <span className="inline-block px-3.5 py-2 rounded bg-emerald-50 text-emerald-700 text-xs font-medium leading-tight text-center min-w-[118px]">
+          Test Selesai
+        </span>
+      );
+    }
+    if (statusKey === 'admin_finished') {
+      return (
+        <span className="inline-block px-3.5 py-2 rounded bg-amber-50 text-amber-800 text-xs font-medium leading-tight text-center min-w-[118px]">
+          Tes Diselesaikan
+          <br />
+          Admin
+        </span>
+      );
+    }
+    return (
+      <span className="inline-block px-3.5 py-2 rounded bg-blue-50 text-[#0070cc] text-xs font-medium leading-tight text-center min-w-[118px]">
+        Login
+      </span>
+    );
+  };
 
   return (
-    <div className="space-y-4">
-      {/* Header Card */}
-      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div>
-            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#0095ff]" />
-              <span>List Status Peserta Ujian</span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pantau status pengerjaan peserta secara langsung, sisa waktu, progres jawaban, dan lakukan tindakan reset atau selesai paksa.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="rounded border-slate-400"
-              />
-              <span>Auto-Segarkan (8 dtk)</span>
-            </label>
+    <div className="space-y-5">
+      {/* Filter Block (Directly matching reference screenshot) */}
+      <div className="space-y-2.5">
+        <h2 className="text-sm font-semibold text-slate-700">Filter</h2>
+        <div>
+          <label
+            htmlFor="proctor-status-test-filter"
+            className="block text-xs font-medium text-slate-600 mb-1.5"
+          >
+            Status Test
+          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              id="proctor-status-test-filter"
+              value={pendingStatusFilter}
+              onChange={(e) =>
+                setPendingStatusFilter(e.target.value as StatusTestFilterValue)
+              }
+              className="w-full sm:w-72 px-3.5 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-700 font-medium focus:outline-none focus:border-[#0095ff]"
+            >
+              <option value="all">Semua</option>
+              <option value="in_progress">Sedang Dikerjakan</option>
+              <option value="submitted">Test Selesai</option>
+              <option value="login">Login</option>
+              <option value="admin_finished">Tes Diselesaikan Admin</option>
+            </select>
+
             <button
               type="button"
-              onClick={() => refreshData(true)}
-              disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0"
+              onClick={handleApplyFilter}
+              className="px-6 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white text-xs font-semibold rounded-md shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>Segarkan</span>
+              Apply
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Summary & Filters */}
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Total Peserta</span>
-              <span className="font-black text-slate-900 text-base tabular-nums">
-                {mergedRows.length}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Sedang Tes</span>
-              <span className="font-black text-emerald-700 text-base tabular-nums">
-                {countInProgress}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Tes Selesai</span>
-              <span className="font-black text-blue-700 text-base tabular-nums">
-                {countSubmitted}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Belum Mulai</span>
-              <span className="font-black text-amber-700 text-base tabular-nums">
-                {countNotStarted}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
-            <select
-              value={effectiveExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-800"
-            >
-              {exams.length === 0 ? (
-                <option value="">Belum ada paket ujian</option>
-              ) : (
-                exams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title}
-                  </option>
-                ))
-              )}
-            </select>
-
-            <select
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="all">Semua Kelas</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={slotFilter}
-              onChange={(e) => setSlotFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="all">Semua Kelompok / Sesi</option>
-              {sessionSlots.map((slot) => (
-                <option key={slot.id} value={slot.name}>
-                  {slot.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="all">Semua Status Tes</option>
-              <option value="in_progress">Sedang Tes</option>
-              <option value="submitted">Tes Selesai</option>
-              <option value="not_started">Belum Mulai</option>
-            </select>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Cari NISN / Nama..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-          </div>
+      {/* Main White Card with Search & Table */}
+      <div className="bg-white rounded-md border border-slate-200/80 shadow-xs p-5 space-y-4">
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Search by Username atau Nama Peserta"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-[#0095ff]"
+          />
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
-                <th className="py-3 px-3 rounded-l-md w-12">No</th>
-                <th className="py-3 px-3">Username / NISN</th>
-                <th className="py-3 px-3">Nama Peserta</th>
-                <th className="py-3 px-3">Kelompok / Ruang</th>
-                <th className="py-3 px-3 w-40">Progres Soal</th>
-                <th className="py-3 px-3">Sisa Waktu</th>
-                <th className="py-3 px-3">Status Peserta</th>
-                <th className="py-3 px-3 rounded-r-md text-right">Aksi Proktor</th>
+              <tr className="bg-[#f1f4f8] text-slate-700 font-bold text-[12px] border-b border-slate-200">
+                <th className="py-3 px-4 w-12">No</th>
+                <th className="py-3 px-4 border-l border-white">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('username')}
+                    className="inline-flex items-center justify-between w-full gap-2 text-left cursor-pointer"
+                  >
+                    <span>Username</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4 border-l border-white">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('full_name')}
+                    className="inline-flex items-center justify-between w-full gap-2 text-left cursor-pointer"
+                  >
+                    <span>Nama Peserta</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4 border-l border-white">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('sub_test')}
+                    className="inline-flex items-center justify-between w-full gap-2 text-left cursor-pointer"
+                  >
+                    <span>Sub Test Terakhir</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4 border-l border-white text-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('status')}
+                    className="inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>Status Test</span>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                </th>
+                <th className="py-3 px-4 border-l border-white text-center">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-200">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500">
-                    <Users className="w-7 h-7 text-slate-300 mx-auto mb-2" />
-                    Tidak ada peserta yang sesuai dengan filter saat ini.
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                    Tidak ada peserta dengan status tes tersebut.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row, idx) => {
-                  const pct =
-                    row.totalQuestions > 0
-                      ? Math.min(100, Math.round((row.answeredCount / row.totalQuestions) * 100))
-                      : 0;
-                  return (
-                    <tr key={row.student.id} className="hover:bg-slate-50/80">
-                      <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono tabular-nums font-semibold text-slate-800">
-                        {row.student.nisn}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-bold text-slate-900">{row.student.full_name}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {row.student.class_name || '-'}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-medium text-slate-800">{row.sessionSlotLabel}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {row.roomLabel} {row.seatNumber !== '-' ? `· Kursi ${row.seatNumber}` : ''}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums mb-1">
-                          <span className="font-semibold text-slate-700">
-                            {row.answeredCount}/{row.totalQuestions || '-'}
-                          </span>
-                          <span className="text-slate-500">{pct}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              row.status === 'submitted' || row.status === 'graded'
-                                ? 'bg-blue-600'
-                                : 'bg-emerald-600'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-800">
-                        {row.status === 'submitted' || row.status === 'graded'
-                          ? '00:00'
-                          : formatSeconds(row.remainingSeconds)}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {row.status === 'in_progress' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold whitespace-nowrap">
-                            <Clock className="w-3 h-3" />
-                            <span>Sedang Tes</span>
-                          </span>
-                        ) : row.status === 'submitted' || row.status === 'graded' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold whitespace-nowrap">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Tes Selesai</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold whitespace-nowrap">
-                            Belum Mulai
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                filteredRows.map((row, idx) => (
+                  <tr key={row.student.id} className="hover:bg-slate-50/70 transition">
+                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3.5 px-4 border-l border-slate-100 font-mono tabular-nums text-slate-700">
+                      {row.username}
+                    </td>
+                    <td className="py-3.5 px-4 border-l border-slate-100 text-slate-800 font-medium">
+                      {row.student.full_name}
+                    </td>
+                    <td className="py-3.5 px-4 border-l border-slate-100 text-slate-700">
+                      {row.subTestName}
+                    </td>
+                    <td className="py-3 px-4 border-l border-slate-100 text-center">
+                      {renderStatusBadge(row.statusKey)}
+                    </td>
+                    <td className="py-3.5 px-4 border-l border-slate-100 text-center">
+                      {row.statusKey === 'in_progress' && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmModal({ type: 'force_submit', row })}
+                            className="px-2.5 py-1 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded text-[11px] font-semibold transition whitespace-nowrap cursor-pointer"
+                          >
+                            Selesaikan
+                          </button>
                           <button
                             type="button"
                             onClick={() => setConfirmModal({ type: 'reset', row })}
-                            disabled={!row.session && row.status === 'not_started'}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold transition whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Reset status login siswa"
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition whitespace-nowrap cursor-pointer"
                           >
-                            <RotateCcw className="w-3 h-3" />
-                            <span>Reset Login</span>
+                            Reset
                           </button>
-                          {row.status === 'in_progress' && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmModal({ type: 'force_submit', row })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition whitespace-nowrap shrink-0"
-                              title="Tandai selesai paksa"
-                            >
-                              <Square className="w-3 h-3" />
-                              <span>Selesaikan</span>
-                            </button>
-                          )}
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })
+                      )}
+                      {(row.statusKey === 'submitted' || row.statusKey === 'admin_finished') && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmModal({ type: 'reset', row })}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition whitespace-nowrap cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -551,7 +478,7 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
                 className={`p-2 rounded-lg shrink-0 ${
                   confirmModal.type === 'reset'
                     ? 'bg-amber-100 text-amber-700'
-                    : 'bg-rose-100 text-rose-700'
+                    : 'bg-blue-100 text-[#0095ff]'
                 }`}
               >
                 <AlertTriangle className="w-5 h-5" />
@@ -560,12 +487,12 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
                 <h3 className="text-sm font-bold text-slate-900">
                   {confirmModal.type === 'reset'
                     ? 'Konfirmasi Reset Login Peserta'
-                    : 'Konfirmasi Selesaikan Tes Paksa'}
+                    : 'Konfirmasi Tes Diselesaikan Admin'}
                 </h3>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                   {confirmModal.type === 'reset'
-                    ? `Anda akan membuka kunci login untuk ${confirmModal.row.student.full_name} (${confirmModal.row.student.nisn}). Siswa dapat login kembali di perangkat ujian.`
-                    : `Sesi pengerjaan atas nama ${confirmModal.row.student.full_name} akan ditutup dan ditandai sebagai Tes Selesai.`}
+                    ? `Anda akan membuka kunci login untuk ${confirmModal.row.student.full_name} (${confirmModal.row.username}). Siswa dapat login kembali di perangkat ujian.`
+                    : `Sesi pengerjaan atas nama ${confirmModal.row.student.full_name} akan ditutup dan ditandai sebagai Tes Diselesaikan Admin.`}
                 </p>
               </div>
             </div>
@@ -574,7 +501,7 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
               <button
                 type="button"
                 onClick={() => setConfirmModal(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-3.5 py-1.5 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Batal
               </button>
@@ -585,11 +512,7 @@ export const ProctorStatusPesertaView: React.FC<ProctorStatusPesertaViewProps> =
                     ? handleResetLogin(confirmModal.row)
                     : handleForceSubmit(confirmModal.row)
                 }
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold text-white ${
-                  confirmModal.type === 'reset'
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-                }`}
+                className="px-3.5 py-1.5 rounded-md text-xs font-bold text-white bg-[#0095ff] hover:bg-[#0080e0]"
               >
                 {confirmModal.type === 'reset' ? 'Ya, Reset Login' : 'Ya, Selesaikan'}
               </button>
