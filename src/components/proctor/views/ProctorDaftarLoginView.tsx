@@ -1,10 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore } from '../../../lib/supabase';
-import { schoolAdminStore } from '../../../lib/schoolAdminStore';
+import { findStudentProfile } from '../../../lib/accountUtils';
 import { proctorStore } from '../../../lib/proctorStore';
 import { ExamSession, Student } from '../../../types/database';
-import { LogIn, Search, RefreshCw, Unlock, Lock, CheckCircle2, Clock } from 'lucide-react';
+import {
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 
 interface ProctorDaftarLoginViewProps {
   schoolId: string;
@@ -12,316 +19,336 @@ interface ProctorDaftarLoginViewProps {
   onSuccessModal?: (message: string, title?: string) => void;
 }
 
+type SortField = 'username' | 'full_name';
+
+interface LoginRow {
+  studentId: string;
+  username: string;
+  fullName: string;
+  session: ExamSession;
+}
+
 export const ProctorDaftarLoginView: React.FC<ProctorDaftarLoginViewProps> = ({
   schoolId,
   onToast,
   onSuccessModal,
 }) => {
-  const { user, syncAllFromSupabase } = useAuth();
+  const { user } = useAuth();
 
-  const exams = tenantStore.getExams(schoolId);
-  const defaultExam =
-    exams.find((e) => e.status === 'ongoing') ||
-    exams.find((e) => e.status === 'scheduled') ||
-    exams[0] ||
-    null;
-
-  const [selectedExamId, setSelectedExamId] = useState<string>(defaultExam?.id || '');
-  const [loginFilter, setLoginFilter] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-
-  const [students, setStudents] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
+  const [students] = useState<Student[]>(() => tenantStore.getStudents(schoolId));
   const [sessions, setSessions] = useState<ExamSession[]>(() =>
     tenantStore.getSessions(schoolId)
   );
-  const allocations = schoolAdminStore.getParticipantAllocations(schoolId);
+  const exams = tenantStore.getExams(schoolId);
+  const profiles = useMemo(() => tenantStore.getProfiles(), []);
 
-  const selectedExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
-  const effectiveExamId = selectedExam?.id || '';
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [displayCount, setDisplayCount] = useState<number>(10);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    try {
-      await syncAllFromSupabase();
-      setStudents(tenantStore.getStudents(schoolId));
-      setSessions(tenantStore.getSessions(schoolId));
-    } finally {
-      setIsRefreshing(false);
+  const rows = useMemo<LoginRow[]>(() => {
+    const result: LoginRow[] = [];
+    const seenStudentIds = new Set<string>();
+
+    sessions
+      .filter((s) => s.status === 'in_progress')
+      .forEach((sess) => {
+        if (seenStudentIds.has(sess.student_id)) return;
+        const st = students.find((s) => s.id === sess.student_id);
+        if (st && st.is_active === false) return;
+        const prof = st ? findStudentProfile(st, profiles) : undefined;
+
+        seenStudentIds.add(sess.student_id);
+        result.push({
+          studentId: sess.student_id,
+          username: prof?.email || st?.nisn || sess.student_nisn || '-',
+          fullName: st?.full_name || sess.student_name || 'Peserta',
+          session: sess,
+        });
+      });
+
+    return result;
+  }, [sessions, students, profiles]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    const filtered = rows.filter(
+      (row) =>
+        !q ||
+        row.username.toLowerCase().includes(q) ||
+        row.fullName.toLowerCase().includes(q)
+    );
+
+    if (!sortField) return filtered;
+
+    return [...filtered].sort((a, b) => {
+      const valA = sortField === 'username' ? a.username : a.fullName;
+      const valB = sortField === 'username' ? b.username : b.fullName;
+      const cmp = valA.localeCompare(valB, 'id', { numeric: true });
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [rows, searchTerm, sortField, sortAsc]);
+
+  const safeDisplayCount = Math.max(1, displayCount || 10);
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / safeDisplayCount));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * safeDisplayCount;
+    return filteredRows.slice(start, start + safeDisplayCount);
+  }, [filteredRows, safePage, safeDisplayCount]);
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
     }
   };
 
-  const handleUnlockSession = (session: ExamSession) => {
-    const updated: ExamSession = {
-      ...session,
-      status: 'not_started',
-      ip_address: undefined,
-      browser_info: undefined,
-      remaining_seconds:
-        session.remaining_seconds > 0
-          ? session.remaining_seconds
-          : (selectedExam?.duration_minutes || 60) * 60,
-    };
-    tenantStore.updateSession(updated);
-    proctorStore.addResetRequest({
-      school_id: schoolId,
-      session_id: session.id,
-      student_id: session.student_id,
-      student_name: session.student_name || 'Peserta',
-      student_nisn: session.student_nisn || '-',
-      class_name: session.class_name || '-',
-      exam_id: session.exam_id,
-      exam_title: selectedExam?.title || '-',
-      reason: 'Lepas kunci sesi dari Daftar Login',
-      requested_by: user?.full_name || 'Proktor',
-      status: 'approved',
-      resolved_by: user?.full_name || 'Proktor',
-      resolved_at: new Date().toISOString(),
-    });
-    tenantStore.addAuditLog({
-      school_id: schoolId,
-      user_id: user?.id || 'proctor',
-      user_role: 'proctor',
-      user_email: user?.email || '',
-      action: 'UNLOCK_LOGIN_SESSION',
-      entity_type: 'EXAM_SESSION',
-      entity_id: session.id,
-      details: { student_name: session.student_name, student_nisn: session.student_nisn },
+  const toggleSelectAll = () => {
+    if (
+      paginatedRows.length > 0 &&
+      paginatedRows.every((r) => selectedStudentIds.includes(r.studentId))
+    ) {
+      setSelectedStudentIds((prev) =>
+        prev.filter((id) => !paginatedRows.some((r) => r.studentId === id))
+      );
+    } else {
+      const pageIds = paginatedRows.map((r) => r.studentId);
+      setSelectedStudentIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const toggleSelectRow = (studentId: string) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(studentId)
+        ? prev.filter((id) => id !== studentId)
+        : [...prev, studentId]
+    );
+  };
+
+  const handleResetPeserta = () => {
+    if (selectedStudentIds.length === 0) {
+      onToast('Centang minimal 1 peserta untuk di-Reset.');
+      return;
+    }
+
+    const targets = rows.filter((r) => selectedStudentIds.includes(r.studentId));
+    const defaultExam =
+      exams.find((e) => e.status === 'ongoing') ||
+      exams.find((e) => e.status === 'scheduled') ||
+      exams[0] ||
+      null;
+
+    targets.forEach((target) => {
+      const sess = target.session;
+      const linkedExam = exams.find((e) => e.id === sess.exam_id) || defaultExam;
+
+      tenantStore.updateSession({
+        ...sess,
+        status: 'not_started',
+        finished_by_admin: false,
+        ip_address: undefined,
+        browser_info: undefined,
+        remaining_seconds:
+          sess.remaining_seconds > 0
+            ? sess.remaining_seconds
+            : (linkedExam?.duration_minutes || 60) * 60,
+      });
+
+      proctorStore.addResetRequest({
+        school_id: schoolId,
+        session_id: sess.id,
+        student_id: target.studentId,
+        student_name: target.fullName,
+        student_nisn: target.username,
+        class_name: sess.class_name || '-',
+        exam_id: sess.exam_id,
+        exam_title: linkedExam?.title || '-',
+        reason: 'Lepas kunci sesi dari Daftar Login',
+        requested_by: user?.full_name || 'Proktor',
+        status: 'approved',
+        resolved_by: user?.full_name || 'Proktor',
+        resolved_at: new Date().toISOString(),
+      });
+
+      tenantStore.addAuditLog({
+        school_id: schoolId,
+        user_id: user?.id || 'proctor',
+        user_role: 'proctor',
+        user_email: user?.email || '',
+        action: 'UNLOCK_LOGIN_SESSION',
+        entity_type: 'EXAM_SESSION',
+        entity_id: sess.id,
+        details: { username: target.username, student_name: target.fullName },
+      });
     });
 
     setSessions(tenantStore.getSessions(schoolId));
+    setSelectedStudentIds([]);
+
     if (onSuccessModal) {
-      onSuccessModal(`Kunci login ${session.student_name || 'peserta'} dilepas. Peserta dapat masuk kembali.`);
+      onSuccessModal(`${targets.length} peserta berhasil di-reset.`, 'Success');
     } else {
-      onToast(`Kunci login ${session.student_name || 'peserta'} dilepas. Peserta dapat masuk kembali.`);
+      onToast(`${targets.length} peserta berhasil di-reset.`);
     }
   };
 
-  const rows = students
-    .filter((st) => st.is_active !== false)
-    .map((student) => {
-      const session =
-        sessions.find(
-          (s) =>
-            s.student_id === student.id &&
-            (!effectiveExamId || s.exam_id === effectiveExamId)
-        ) || null;
-      const alloc =
-        allocations.find(
-          (a) =>
-            a.student_id === student.id &&
-            (!effectiveExamId || a.exam_id === effectiveExamId)
-        ) || null;
-
-      const loginState: 'locked' | 'finished' | 'ready' =
-        session?.status === 'in_progress'
-          ? 'locked'
-          : session?.status === 'submitted' || session?.status === 'graded'
-          ? 'finished'
-          : 'ready';
-
-      return {
-        student,
-        session,
-        alloc,
-        loginState,
-      };
-    })
-    .filter((row) => {
-      const q = searchTerm.toLowerCase().trim();
-      const matchSearch =
-        !q ||
-        row.student.full_name.toLowerCase().includes(q) ||
-        row.student.nisn.toLowerCase().includes(q) ||
-        (row.session?.ip_address || '').toLowerCase().includes(q);
-      const matchFilter = loginFilter === 'all' || row.loginState === loginFilter;
-      return matchSearch && matchFilter;
-    });
-
-  const lockedCount = rows.filter((r) => r.loginState === 'locked').length;
-  const finishedCount = rows.filter((r) => r.loginState === 'finished').length;
-  const readyCount = rows.filter((r) => r.loginState === 'ready').length;
+  const allOnPageSelected =
+    paginatedRows.length > 0 &&
+    paginatedRows.every((r) => selectedStudentIds.includes(r.studentId));
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-md border border-slate-200/90 shadow-xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div>
-            <h1 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <LogIn className="w-4 h-4 text-[#0095ff]" />
-              <span>List Daftar Login Peserta</span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pantau riwayat login, alamat IP komputer klien, perangkat browser, dan penguncian sesi aktif peserta.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Segarkan</span>
-          </button>
+    <div className="bg-white rounded-md border border-slate-200/80 shadow-xs p-5 space-y-4">
+      {/* Top Toolbar: Search + Reset Peserta */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Search by Username atau Nama Peserta"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-[#0095ff]"
+          />
         </div>
 
-        {/* Summary & Filters */}
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Sedang Login (Terkunci)</span>
-              <span className="font-black text-amber-700 text-base tabular-nums">
-                {lockedCount}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Sudah Selesai</span>
-              <span className="font-black text-blue-700 text-base tabular-nums">
-                {finishedCount}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Siap Login / Belum Masuk</span>
-              <span className="font-black text-emerald-700 text-base tabular-nums">
-                {readyCount}
-              </span>
-            </div>
-          </div>
+        <button
+          type="button"
+          onClick={handleResetPeserta}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-white text-xs font-semibold shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer ${
+            selectedStudentIds.length > 0
+              ? 'bg-[#f1416c] hover:bg-[#d9214e]'
+              : 'bg-[#f1416c]/65 hover:bg-[#f1416c]/80'
+          }`}
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset Peserta</span>
+        </button>
+      </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <select
-              value={effectiveExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-800"
-            >
-              {exams.length === 0 ? (
-                <option value="">Belum ada paket ujian</option>
-              ) : (
-                exams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title}
-                  </option>
-                ))
-              )}
-            </select>
-
-            <select
-              value={loginFilter}
-              onChange={(e) => setLoginFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="all">Semua Status Login</option>
-              <option value="locked">Sedang Login (Terkunci)</option>
-              <option value="finished">Sudah Selesai</option>
-              <option value="ready">Belum Login / Siap Masuk</option>
-            </select>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Cari Nama, NISN, atau IP..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-[#e9ecef] text-slate-700 font-bold text-[12px]">
-                <th className="py-3 px-3 rounded-l-md w-12">No</th>
-                <th className="py-3 px-3">Username / NISN</th>
-                <th className="py-3 px-3">Nama Peserta &amp; Ruang</th>
-                <th className="py-3 px-3">Waktu Login</th>
-                <th className="py-3 px-3">IP Klien</th>
-                <th className="py-3 px-3">Perangkat / Browser</th>
-                <th className="py-3 px-3">Status Kunci Sesi</th>
-                <th className="py-3 px-3 rounded-r-md text-right">Tindakan</th>
+      {/* Table with exact 3 columns from uploaded screenshot */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="bg-[#f1f4f8] text-slate-700 font-bold text-[12px]">
+              <th className="py-3.5 px-4 rounded-l-md w-14">
+                <input
+                  type="checkbox"
+                  checked={allOnPageSelected}
+                  onChange={toggleSelectAll}
+                  aria-label="Pilih semua peserta"
+                  className="rounded border-slate-300 text-[#0095ff] focus:ring-[#0095ff] cursor-pointer"
+                />
+              </th>
+              <th className="py-3.5 px-4">
+                <button
+                  type="button"
+                  onClick={() => handleSort('username')}
+                  className="inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <span>Username</span>
+                  <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                </button>
+              </th>
+              <th className="py-3.5 px-4 rounded-r-md">
+                <button
+                  type="button"
+                  onClick={() => handleSort('full_name')}
+                  className="inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <span>Nama Peserta</span>
+                  <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                </button>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {paginatedRows.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="py-14 text-center">
+                  <div className="flex flex-col items-center justify-center gap-2.5 text-slate-600">
+                    <FileText className="w-10 h-10 text-slate-700 stroke-[1.75]" />
+                    <span className="text-xs font-medium text-slate-600">
+                      Tidak ada data yang ditampilkan
+                    </span>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500">
-                    Tidak ada data login peserta untuk ditampilkan.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((row, idx) => (
-                  <tr key={row.student.id} className="hover:bg-slate-50/80">
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500">
-                      {idx + 1}
+            ) : (
+              paginatedRows.map((row) => {
+                const isChecked = selectedStudentIds.includes(row.studentId);
+                return (
+                  <tr
+                    key={row.studentId}
+                    className={`transition ${
+                      isChecked ? 'bg-[#f5f8fa]' : 'hover:bg-slate-50/70'
+                    }`}
+                  >
+                    <td className="py-3.5 px-4">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectRow(row.studentId)}
+                        aria-label={`Pilih ${row.fullName}`}
+                        className="rounded border-slate-300 text-[#0095ff] focus:ring-[#0095ff] cursor-pointer"
+                      />
                     </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900">
-                      {row.student.nisn}
+                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
+                      {row.username}
                     </td>
-                    <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">{row.student.full_name}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {row.student.class_name || '-'}
-                        {row.alloc ? ` · ${row.alloc.room_name}` : ''}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">
-                      {row.session?.started_at
-                        ? new Date(row.session.started_at).toLocaleString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-600">
-                      {row.session?.ip_address || '-'}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600 max-w-[180px] truncate">
-                      {row.session?.browser_info || '-'}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {row.loginState === 'locked' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold whitespace-nowrap">
-                          <Lock className="w-3 h-3" />
-                          <span>Sedang Login (Terkunci)</span>
-                        </span>
-                      ) : row.loginState === 'finished' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold whitespace-nowrap">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Selesai</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold whitespace-nowrap">
-                          <Clock className="w-3 h-3" />
-                          <span>Siap Login</span>
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      {row.session && row.loginState !== 'ready' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleUnlockSession(row.session!)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold transition whitespace-nowrap shrink-0"
-                        >
-                          <Unlock className="w-3 h-3" />
-                          <span>Lepas Kunci</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">-</span>
-                      )}
+                    <td className="py-3.5 px-4 text-slate-700 font-medium">
+                      {row.fullName}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Bottom Right Display & Pagination Bar matching screenshot */}
+      <div className="flex items-center justify-end gap-2 pt-1 text-xs text-slate-500">
+        <span>Display</span>
+        <input
+          type="number"
+          min={1}
+          max={200}
+          value={displayCount}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            setDisplayCount(val > 0 ? val : 10);
+            setCurrentPage(1);
+          }}
+          aria-label="Jumlah data per halaman"
+          className="w-12 px-2 py-1.5 border border-slate-200 rounded bg-white text-slate-700 text-xs text-center focus:outline-none focus:border-[#0095ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        <button
+          type="button"
+          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+          disabled={safePage <= 1}
+          aria-label="Halaman sebelumnya"
+          className="w-8 h-8 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition disabled:opacity-40 cursor-pointer disabled:cursor-default"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+          disabled={safePage >= totalPages}
+          aria-label="Halaman berikutnya"
+          className="w-8 h-8 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition disabled:opacity-40 cursor-pointer disabled:cursor-default"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
