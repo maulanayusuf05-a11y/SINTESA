@@ -70,7 +70,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
     null;
 
   const activeSchoolToken = tokens.find((t) => t.is_active) || null;
-  const displayToken = activeSchoolToken?.token_code || centerToken?.code || 'BELUM RILIS';
+  const displayToken = activeSchoolToken?.token_code || 'BELUM RILIS';
 
   const matchedProctor = proctors.find(
     (p) =>
@@ -96,7 +96,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
 
   const handleCopyToken = () => {
     if (displayToken === 'BELUM RILIS') {
-      onToast('Token belum dirilis. Buka menu Status Tes untuk merilis token.');
+      onToast('Token tes belum dirilis oleh Admin Sekolah.');
       return;
     }
     navigator.clipboard.writeText(displayToken);
@@ -194,7 +194,7 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
                 onClick={() => onNavigate('status_tes')}
                 className="text-[11px] text-blue-200 hover:text-white underline whitespace-nowrap"
               >
-                Kelola Token
+                Lihat Status Tes
               </button>
             </div>
             <div className="flex items-center justify-between gap-2 my-1.5">
@@ -212,13 +212,13 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
             </div>
             <div className="text-[11px] text-blue-200 truncate">
               {activeSchoolToken
-                ? `Berlaku s/d ${new Date(activeSchoolToken.valid_until).toLocaleTimeString('id-ID', {
+                ? `Dirilis Admin Sekolah · Berlaku s/d ${new Date(
+                    activeSchoolToken.valid_until
+                  ).toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
                   })} WIB`
-                : centerToken.code
-                ? `Token Pusat · Rilis ${centerToken.releasedAt}`
-                : 'Belum ada token aktif dirilis'}
+                : 'Menunggu rilis token oleh Admin Sekolah'}
             </div>
           </div>
         </div>
@@ -298,9 +298,9 @@ export const ProctorBerandaView: React.FC<ProctorBerandaViewProps> = ({
               className="p-3.5 rounded-md border border-slate-200 hover:border-[#0095ff] hover:bg-blue-50/30 text-left transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="font-bold text-slate-900">2. Status Tes &amp; Rilis Token</div>
+                <div className="font-bold text-slate-900">2. Status Tes &amp; Token Ujian</div>
                 <div className="text-slate-500 mt-0.5">
-                  Buka akses tes dan bagikan token sesi aktif
+                  Aktifkan kelompok tes dan lihat token dari Admin Sekolah
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />

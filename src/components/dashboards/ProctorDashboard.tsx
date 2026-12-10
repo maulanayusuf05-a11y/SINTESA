@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { tenantStore } from '../../lib/supabase';
-import { tkaStore } from '../../lib/tkaStore';
 import { ExamSession, ExamToken } from '../../types/database';
 import {
   Eye,
@@ -38,9 +37,8 @@ export const ProctorDashboard: React.FC<ProctorDashboardProps> = () => {
   } | null>(null);
 
   const activeExam = exams.find((e) => e.status === 'ongoing' || e.status === 'scheduled') || exams[0] || null;
-  const centerToken = tkaStore.getActiveToken();
   const currentToken = tokens.find((t) => t.is_active) || null;
-  const displayToken = currentToken?.token_code || centerToken?.code || 'BELUM RILIS';
+  const displayToken = currentToken?.token_code || 'BELUM RILIS';
 
   const refreshMonitoringData = async (syncCloud = false) => {
     setIsRefreshing(true);

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { tenantStore } from '../../../lib/supabase';
 import { schoolAdminStore } from '../../../lib/schoolAdminStore';
 import { proctorStore } from '../../../lib/proctorStore';
 import { Exam, ExamToken } from '../../../types/database';
-import { ArrowUpDown } from 'lucide-react';
+import { ArrowUpDown, Copy, Check } from 'lucide-react';
 
 interface ProctorStatusTesViewProps {
   schoolId: string;
@@ -49,23 +49,22 @@ const formatDotTime = (hhmm?: string, fallback = '07.00'): string => {
 
 export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
   schoolId,
-  onTokenUpdated,
   onToast,
   onSuccessModal,
 }) => {
   const { user, currentSchool } = useAuth();
 
   const [exams, setExams] = useState<Exam[]>(() => tenantStore.getExams(schoolId));
-  const [tokens, setTokens] = useState<ExamToken[]>(() => tenantStore.getTokens(schoolId));
+  const tokens = tenantStore.getTokens(schoolId);
   const [kelompokStates, setKelompokStates] = useState(() =>
     proctorStore.getKelompokStates(schoolId)
   );
   const [sortField, setSortField] = useState<SortField | null>(null);
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
 
   const sessionSlots = schoolAdminStore.getSessionSlots(schoolId);
   const schedules = schoolAdminStore.getExamSchedules(schoolId);
-  const settings = schoolAdminStore.getSchoolSettings(schoolId);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -113,53 +112,11 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
     }
   };
 
-  const handleReleaseToken = (row: StatusTesRow) => {
-    const { exam } = row;
-
-    tokens
-      .filter((t) => t.is_active && t.exam_id === exam.id)
-      .forEach((oldTok) => {
-        tenantStore.saveToken({ ...oldTok, is_active: false });
-      });
-
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 6; i++) {
-      code += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-
-    const rotateMinutes = settings.token_auto_rotate_minutes || 15;
-    const validUntil = new Date(Date.now() + rotateMinutes * 60 * 1000).toISOString();
-
-    tenantStore.saveToken({
-      id: generateUuid(),
-      school_id: schoolId,
-      exam_id: exam.id,
-      token_code: code,
-      valid_until: validUntil,
-      created_by: user?.id || 'proctor',
-      is_active: true,
-    });
-
-    tenantStore.addAuditLog({
-      school_id: schoolId,
-      user_id: user?.id || 'proctor',
-      user_role: 'proctor',
-      user_email: user?.email || '',
-      action: 'GENERATE_TOKEN',
-      entity_type: 'EXAM_TOKEN',
-      entity_id: exam.id,
-      details: { token_code: code, exam_title: exam.title, kode_tes: row.kodeTes },
-    });
-
-    setTokens(tenantStore.getTokens(schoolId));
-    onTokenUpdated?.();
-
-    if (onSuccessModal) {
-      onSuccessModal(`Token Tes untuk ${row.kodeTes} berhasil dirilis.`, 'Success', code);
-    } else {
-      onToast(`Token Tes "${code}" berhasil dirilis.`);
-    }
+  const handleCopyToken = (token: ExamToken) => {
+    navigator.clipboard.writeText(token.token_code);
+    setCopiedTokenId(token.id);
+    setTimeout(() => setCopiedTokenId(null), 2000);
+    onToast(`Token Tes "${token.token_code}" disalin ke clipboard.`);
   };
 
   const rows = useMemo<StatusTesRow[]>(() => {
@@ -188,8 +145,7 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
       const activeToken =
         tokens.find((t) => t.is_active && t.exam_id === exam.id) || null;
       const isSetActive =
-        Boolean(activeToken) ||
-        (exam.status === 'ongoing' && Boolean(stateRecord?.is_active));
+        exam.status === 'ongoing' && Boolean(stateRecord?.is_active);
 
       return {
         exam,
@@ -228,8 +184,8 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
         valA = a.isSetActive ? '1' : '0';
         valB = b.isSetActive ? '1' : '0';
       } else {
-        valA = a.activeToken?.token_code || (a.isSetActive ? 'Rilis Token' : '-');
-        valB = b.activeToken?.token_code || (b.isSetActive ? 'Rilis Token' : '-');
+        valA = a.activeToken?.token_code || '-';
+        valB = b.activeToken?.token_code || '-';
       }
 
       const cmp = valA.localeCompare(valB, 'id', { numeric: true });
@@ -343,23 +299,27 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
                     </button>
                   </td>
                   <td className="py-4 px-4 text-center">
-                    {row.isSetActive ? (
-                      <div className="inline-flex items-center justify-center gap-2">
-                        {row.activeToken && (
-                          <span className="font-mono font-bold text-slate-800 tracking-wider">
-                            {row.activeToken.token_code}
-                          </span>
+                    {row.activeToken ? (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyToken(row.activeToken!)}
+                        title="Token dirilis oleh Admin Sekolah — klik untuk menyalin"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#0070cc] font-mono font-bold tracking-widest text-xs transition cursor-pointer"
+                      >
+                        <span>{row.activeToken.token_code}</span>
+                        {copiedTokenId === row.activeToken.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-[#0095ff] shrink-0" />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleReleaseToken(row)}
-                          className="px-4 py-2 bg-[#0095ff] hover:bg-[#0080e0] text-white rounded-md text-xs font-semibold shadow-xs transition whitespace-nowrap cursor-pointer"
-                        >
-                          Rilis Token
-                        </button>
-                      </div>
+                      </button>
                     ) : (
-                      <span className="text-slate-600">-</span>
+                      <span
+                        className="text-slate-600"
+                        title="Token tes belum dirilis oleh Admin Sekolah"
+                      >
+                        -
+                      </span>
                     )}
                   </td>
                 </tr>

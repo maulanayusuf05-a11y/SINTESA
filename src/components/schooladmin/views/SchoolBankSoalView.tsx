@@ -852,21 +852,6 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
 
     tenantStore.saveExam(exam);
 
-    // Jika belum ada token aktif untuk ujian ini dan statusnya ongoing/scheduled, buat token otomatis
-    const existingTok = tokens.find((t) => t.exam_id === exam.id && t.is_active);
-    if (!existingTok && (exam.status === 'ongoing' || exam.status === 'scheduled')) {
-      const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-      tenantStore.saveToken({
-        id: generateUuid(),
-        school_id: schoolId,
-        exam_id: exam.id,
-        token_code: code,
-        valid_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-        created_by: user?.id || '',
-        is_active: true,
-      });
-    }
-
     setShowExamModal(false);
     setViewMode('exams');
     refreshData();
@@ -895,12 +880,23 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
       exam_id: exam.id,
       token_code: code,
       valid_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      created_by: user?.id || '',
+      created_by: user?.id || 'school_admin',
       is_active: true,
     });
 
+    tenantStore.addAuditLog({
+      school_id: schoolId,
+      user_id: user?.id || 'school_admin',
+      user_role: 'school_admin',
+      user_email: user?.email || '',
+      action: 'GENERATE_TOKEN',
+      entity_type: 'EXAM_TOKEN',
+      entity_id: exam.id,
+      details: { token_code: code, exam_title: exam.title },
+    });
+
     refreshData();
-    showToast(`Token baru "${code}" untuk ujian "${exam.title}" berhasil dirilis.`);
+    showToast(`Token baru "${code}" untuk ujian "${exam.title}" berhasil dirilis dan tampil di Proktor/Pengawas.`);
   };
 
   const handleConfirmDeleteExam = () => {

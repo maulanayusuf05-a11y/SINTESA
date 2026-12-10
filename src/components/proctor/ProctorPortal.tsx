@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { TutWuriLogo } from '../common/TutWuriLogo';
 import { tenantStore } from '../../lib/supabase';
-import { tkaStore } from '../../lib/tkaStore';
 import { proctorStore } from '../../lib/proctorStore';
 import { ProctorFeedbackModal, ProctorModalState } from './ProctorFeedbackModal';
 import { ProctorBerandaView, ProctorMenuKey } from './views/ProctorBerandaView';
@@ -133,8 +132,7 @@ export const ProctorPortal: React.FC = () => {
   void metaVersion;
   const schoolTokens = tenantStore.getTokens(schoolId);
   const activeSchoolToken = schoolTokens.find((t) => t.is_active) || null;
-  const centerToken = tkaStore.getActiveToken();
-  const displayToken = activeSchoolToken?.token_code || centerToken.code || '';
+  const displayToken = activeSchoolToken?.token_code || '';
   const pendingResetCount = proctorStore
     .getResetRequests(schoolId)
     .filter((r) => r.status === 'pending').length;

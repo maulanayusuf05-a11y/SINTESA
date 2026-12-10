@@ -115,6 +115,13 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
       showToast('Buat minimal 1 paket ujian sebelum merilis token.');
       return;
     }
+
+    tokens
+      .filter((t) => t.exam_id === targetExamId && t.is_active)
+      .forEach((oldTok) => {
+        tenantStore.saveToken({ ...oldTok, is_active: false });
+      });
+
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) {
@@ -131,7 +138,9 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
       is_active: true,
     });
     setTokens(tenantStore.getTokens(schoolId));
-    showToast(`Token sesi sekolah "${code}" berhasil dirilis dan diaktifkan.`);
+    showToast(
+      `Token sesi sekolah "${code}" berhasil dirilis dan langsung tampil di peran Proktor/Pengawas.`
+    );
   };
 
   const handleDeactivateToken = (tok: ExamToken) => {
@@ -567,7 +576,7 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
                   Kendali Token Sesi Sekolah
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Rilis token akses mandiri untuk paket ujian sekolah (berlaku 2 jam) atau gunakan Token Pusat
+                  Rilis token akses untuk paket ujian sekolah — token aktif otomatis tampil di halaman Proktor/Pengawas
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
