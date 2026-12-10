@@ -60,7 +60,7 @@ const PROCTOR_NAV_ITEMS: NavMenuItem[] = [
   {
     key: 'request_reset_login',
     label: 'Request Reset Login',
-    breadcrumbSub: 'Permintaan Reset Login',
+    breadcrumbSub: 'List Request Reset Login',
     icon: RotateCcw,
   },
   {
