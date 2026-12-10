@@ -145,6 +145,36 @@ class ProctorStore {
     return saved;
   }
 
+  markStatusTesSet(schoolId: string, examId: string, sessionId: string): void {
+    const all = this.get<Array<{ school_id: string; exam_id: string; session_id: string; set_at: string }>>(
+      'status_tes_set_flags',
+      []
+    );
+    const exists = all.some(
+      (item) => item.school_id === schoolId && item.exam_id === examId
+    );
+    if (!exists) {
+      all.push({
+        school_id: schoolId,
+        exam_id: examId,
+        session_id: sessionId,
+        set_at: new Date().toISOString(),
+      });
+      this.set('status_tes_set_flags', all);
+    }
+  }
+
+  isStatusTesSet(schoolId: string, examId?: string): boolean {
+    const all = this.get<Array<{ school_id: string; exam_id: string; session_id: string; set_at: string }>>(
+      'status_tes_set_flags',
+      []
+    );
+    if (examId) {
+      return all.some((item) => item.school_id === schoolId && item.exam_id === examId);
+    }
+    return all.some((item) => item.school_id === schoolId);
+  }
+
   // ==================== BERITA ACARA / LAPORAN PENGOLAHAN ====================
   getBeritaAcara(schoolId: string, examId: string): BeritaAcaraRecord | null {
     const all = this.get<BeritaAcaraRecord[]>('berita_acara', []);

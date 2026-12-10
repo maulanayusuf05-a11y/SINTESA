@@ -111,6 +111,15 @@ export const ProctorPortal: React.FC = () => {
     });
   };
 
+  const showWarningModal = (message: string, title = '') => {
+    setFeedbackModal({
+      isOpen: true,
+      type: 'warning',
+      title,
+      message,
+    });
+  };
+
   const handleSync = async () => {
     setIsSyncing(true);
     try {
@@ -457,6 +466,7 @@ export const ProctorPortal: React.FC = () => {
                 schoolId={schoolId}
                 onToast={showToast}
                 onSuccessModal={showSuccessModal}
+                onWarningModal={showWarningModal}
               />
             )}
 

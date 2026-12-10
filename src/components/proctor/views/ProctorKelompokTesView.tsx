@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { findStudentProfile } from '../../../lib/accountUtils';
@@ -11,6 +11,7 @@ interface ProctorKelompokTesViewProps {
   schoolId: string;
   onToast: (msg: string) => void;
   onSuccessModal?: (message: string, title?: string) => void;
+  onWarningModal?: (message: string, title?: string) => void;
 }
 
 type KelompokStatusFilter = 'all' | 'active' | 'non_active';
@@ -30,6 +31,7 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
   schoolId,
   onToast,
   onSuccessModal,
+  onWarningModal,
 }) => {
   const { user, currentSchool } = useAuth();
 
@@ -86,7 +88,28 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
     return idx >= 0 ? String(idx + 1) : '1';
   };
 
+  const showRequireStatusTesPopup = () => {
+    const msg = 'Anda perlu melakukan Set Kelompok terlebih dahulu pada menu Status Tes.';
+    if (onWarningModal) {
+      onWarningModal(msg, '');
+    } else {
+      onToast(msg);
+    }
+  };
+
+  useEffect(() => {
+    if (!proctorStore.isStatusTesSet(schoolId, effectiveExamId || undefined)) {
+      showRequireStatusTesPopup();
+    }
+    // Trigger once when entering Kelompok Tes (or changing school/exam)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, effectiveExamId]);
+
   const handleApplyFilter = () => {
+    if (!proctorStore.isStatusTesSet(schoolId, pendingExamId || effectiveExamId || undefined)) {
+      showRequireStatusTesPopup();
+      return;
+    }
     setAppliedStatusFilter(pendingStatusFilter);
     setAppliedExamId(pendingExamId);
     setAppliedKelompokId(pendingKelompokId);
@@ -244,6 +267,10 @@ export const ProctorKelompokTesView: React.FC<ProctorKelompokTesViewProps> = ({
   };
 
   const handleAssign = () => {
+    if (!proctorStore.isStatusTesSet(schoolId, effectiveExamId || undefined)) {
+      showRequireStatusTesPopup();
+      return;
+    }
     if (!selectedExam) {
       onToast('Belum ada paket tes yang tersedia.');
       return;

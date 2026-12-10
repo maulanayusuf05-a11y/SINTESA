@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, AlertTriangle, Info } from 'lucide-react';
+import { Check, Info } from 'lucide-react';
 
 export interface ProctorModalState {
   isOpen: boolean;
@@ -22,7 +22,8 @@ export const ProctorFeedbackModal: React.FC<ProctorFeedbackModalProps> = ({
 
   const variant = modal.type || 'success';
   const defaultTitle =
-    variant === 'success' ? 'Success' : variant === 'warning' ? 'Perhatian' : 'Informasi';
+    variant === 'success' ? 'Success' : variant === 'warning' ? '' : 'Informasi';
+  const resolvedTitle = modal.title !== undefined ? modal.title : defaultTitle;
 
   return (
     <div
@@ -30,15 +31,20 @@ export const ProctorFeedbackModal: React.FC<ProctorFeedbackModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-100 max-w-sm w-full px-7 py-8 text-center space-y-4">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-100 max-w-md w-full px-8 py-8 text-center space-y-5">
         <div className="flex justify-center">
           {variant === 'success' ? (
             <div className="w-20 h-20 rounded-full border-4 border-emerald-100 bg-emerald-50/40 flex items-center justify-center">
               <Check className="w-10 h-10 text-[#198754] stroke-[2.75]" />
             </div>
           ) : variant === 'warning' ? (
-            <div className="w-20 h-20 rounded-full border-4 border-amber-100 bg-amber-50/60 flex items-center justify-center">
-              <AlertTriangle className="w-10 h-10 text-amber-600 stroke-[2.25]" />
+            <div
+              className="w-20 h-20 rounded-full border-4 border-[#fcd34d] bg-white flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <span className="text-4xl font-bold text-[#f5c542] leading-none select-none">
+                !
+              </span>
             </div>
           ) : (
             <div className="w-20 h-20 rounded-full border-4 border-blue-100 bg-blue-50/60 flex items-center justify-center">
@@ -48,17 +54,19 @@ export const ProctorFeedbackModal: React.FC<ProctorFeedbackModalProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <h3
-            className={`text-lg font-bold ${
-              variant === 'success'
-                ? 'text-[#198754]'
-                : variant === 'warning'
-                ? 'text-amber-700'
-                : 'text-slate-900'
-            }`}
-          >
-            {modal.title || defaultTitle}
-          </h3>
+          {resolvedTitle && (
+            <h3
+              className={`text-lg font-bold ${
+                variant === 'success'
+                  ? 'text-[#198754]'
+                  : variant === 'warning'
+                  ? 'text-amber-700'
+                  : 'text-slate-900'
+              }`}
+            >
+              {resolvedTitle}
+            </h3>
+          )}
           <p className="text-sm text-slate-600 leading-relaxed">{modal.message}</p>
         </div>
 
@@ -68,7 +76,7 @@ export const ProctorFeedbackModal: React.FC<ProctorFeedbackModalProps> = ({
           </div>
         )}
 
-        <div className="pt-2">
+        <div className="pt-1">
           <button
             type="button"
             onClick={onClose}

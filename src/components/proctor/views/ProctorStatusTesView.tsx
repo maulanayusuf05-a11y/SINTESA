@@ -85,6 +85,7 @@ export const ProctorStatusTesView: React.FC<ProctorStatusTesViewProps> = ({
 
     if (sessionId) {
       proctorStore.setKelompokActive(schoolId, exam.id, sessionId, true);
+      proctorStore.markStatusTesSet(schoolId, exam.id, sessionId);
     }
 
     tenantStore.addAuditLog({
