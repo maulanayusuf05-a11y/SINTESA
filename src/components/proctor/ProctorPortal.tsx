@@ -137,9 +137,6 @@ export const ProctorPortal: React.FC = () => {
   }, [activeMenu, schoolId]);
 
   void metaVersion;
-  const schoolTokens = tenantStore.getTokens(schoolId);
-  const activeSchoolToken = schoolTokens.find((t) => t.is_active) || null;
-  const displayToken = activeSchoolToken?.token_code || '';
   const pendingResetCount = proctorStore
     .getResetRequests(schoolId)
     .filter((r) => r.status === 'pending').length;
@@ -313,19 +310,6 @@ export const ProctorPortal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4 shrink-0 relative">
-            {/* Quick Token Indicator */}
-            {displayToken && (
-              <button
-                type="button"
-                onClick={() => setActiveMenu('status_tes')}
-                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-mono text-slate-700 transition whitespace-nowrap"
-                title="Klik untuk membuka Status Tes & Token"
-              >
-                <span className="text-slate-500 font-sans font-semibold">Token:</span>
-                <span className="font-bold text-[#0070cc] tracking-wider">{displayToken}</span>
-              </button>
-            )}
-
             {/* School / Code Identity */}
             <div className="hidden sm:flex flex-col items-end leading-tight">
               <div className="text-xs font-bold text-slate-800 max-w-[200px] truncate">

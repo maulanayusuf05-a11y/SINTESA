@@ -1534,6 +1534,9 @@ class MultiTenantStore {
     const list = this.get<Exam[]>('exams', INITIAL_EXAMS);
     this.set('exams', list.filter((e) => e.id !== examId));
 
+    const allTokens = this.get<ExamToken[]>('tokens', INITIAL_TOKENS);
+    this.set('tokens', allTokens.filter((t) => t.exam_id !== examId));
+
     if (isSupabaseConfigured && supabase) {
       this.runBg(
         'deleteExam',
