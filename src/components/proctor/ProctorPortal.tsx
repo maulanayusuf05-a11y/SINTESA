@@ -45,7 +45,7 @@ const PROCTOR_NAV_ITEMS: NavMenuItem[] = [
   {
     key: 'daftar_peserta',
     label: 'Daftar Peserta',
-    breadcrumbSub: 'List Daftar Peserta',
+    breadcrumbSub: 'Daftar Peserta',
     icon: User,
   },
   {
