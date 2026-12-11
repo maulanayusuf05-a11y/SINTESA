@@ -4,6 +4,7 @@ import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
 import { School, Subject, QuestionBank, Student, Proctor, Profile, UserRole } from '../../../types/database';
 import { TutWuriLogo } from '../../common/TutWuriLogo';
+import { TkaPengaturanAkunView } from './TkaPengaturanAkunView';
 import {
   Building2,
   Users,
@@ -45,6 +46,7 @@ interface TkaDataMasterViewProps {
   subTab?: string;
   standaloneSection?: 'manajemen_pengguna';
   onNavigate?: (sub: string) => void;
+  onDataChanged?: () => void;
   hideTopBar?: boolean;
 }
 
@@ -52,24 +54,36 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
   subTab = 'data_sekolah',
   standaloneSection,
   onNavigate,
+  onDataChanged,
   hideTopBar = false,
 }) => {
   // Normalize subTab
   const getNormalizedSubTab = (tab?: string) => {
     if (!tab) return 'data_sekolah';
-    if (tab === 'schools' || tab === 'data_sekolah' || tab === 'sekolah') return 'data_sekolah';
+    if (tab === 'schools' || tab === 'data_sekolah' || tab === 'kelola_sekolah' || tab === 'sekolah') return 'data_sekolah';
     if (tab === 'users' || tab === 'data_pengguna' || tab === 'pengguna') return 'data_pengguna';
     if (tab === 'students' || tab === 'data_peserta' || tab === 'peserta') return 'data_peserta';
+    if (tab === 'pengaturan_akun' || tab === 'superadmin') return 'pengaturan_akun';
     if (tab === 'subjects' || tab === 'mapel') return 'subjects';
     if (tab === 'banks' || tab === 'bank_soal') return 'banks';
     return tab;
   };
 
   const [activeSubTab, setActiveSubTab] = useState<string>(getNormalizedSubTab(subTab));
+  const [userViewMode, setUserViewMode] = useState<'sekolah' | 'peserta' | 'superadmin'>(() => {
+    const norm = getNormalizedSubTab(subTab);
+    if (norm === 'data_peserta') return 'peserta';
+    if (norm === 'pengaturan_akun') return 'superadmin';
+    return 'sekolah';
+  });
 
   useEffect(() => {
     if (subTab) {
-      setActiveSubTab(getNormalizedSubTab(subTab));
+      const norm = getNormalizedSubTab(subTab);
+      setActiveSubTab(norm);
+      if (norm === 'data_peserta') setUserViewMode('peserta');
+      else if (norm === 'pengaturan_akun') setUserViewMode('superadmin');
+      else if (norm === 'data_pengguna') setUserViewMode('sekolah');
     }
   }, [subTab]);
 
@@ -105,6 +119,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
   const [schoolTypeFilter, setSchoolTypeFilter] = useState<'all' | 'negeri' | 'swasta'>('all');
   const [selectedSchoolDetail, setSelectedSchoolDetail] = useState<School | null>(null);
   const [schoolToDelete, setSchoolToDelete] = useState<School | null>(null);
+  const [resetSchoolPassModal, setResetSchoolPassModal] = useState<{ school: School; tempPass: string } | null>(null);
 
   // Modal Add School
   const [showAddSchoolModal, setShowAddSchoolModal] = useState(false);
@@ -128,7 +143,36 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     );
     const updatedSchools = tenantStore.getSchools();
     setSchools(updatedSchools);
+    onDataChanged?.();
     showToast(`Status ${school.name} berhasil diubah menjadi ${nextStatus.toUpperCase()}`);
+  };
+
+  const handleResetSchoolAdminPassword = (school: School) => {
+    const tempPass = 'SINTESA#' + Math.random().toString(36).substring(2, 7).toUpperCase();
+    const currentProfiles = tenantStore.getProfiles();
+    const admin = currentProfiles.find((p) => p.school_id === school.id && p.role === 'school_admin')
+      || currentProfiles.find((p) => p.school_id === school.id);
+    if (admin) {
+      tenantStore.saveProfile({ ...admin, password: tempPass });
+      setProfiles(tenantStore.getProfiles());
+    }
+    setResetSchoolPassModal({ school, tempPass });
+  };
+
+  const handleExportSchoolsCsv = () => {
+    const headers = ['ID,NPSN,Nama Sekolah,Jenjang,Jenis,Provinsi,Kabupaten/Kota,Kepala Sekolah,Status'];
+    const rows = filteredSchools.map(
+      (s) =>
+        `"${s.id}","${s.npsn}","${s.name}","${s.education_level}","${s.school_type}","${s.province}","${s.city_regency}","${s.principal_name}","${s.status}"`
+    );
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `data_sekolah_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const handleConfirmDeleteSchool = () => {
@@ -148,6 +192,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       setSelectedUserSchoolId(null);
     }
     setSchoolToDelete(null);
+    onDataChanged?.();
     showToast(
       `Sekolah ${target.name} (${summary.deletedStudents} siswa, ${summary.deletedProfiles} akun) berhasil dihapus permanen.`
     );
@@ -204,6 +249,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     // Refresh state
     setSchools(tenantStore.getSchools());
     setProfiles(tenantStore.getProfiles());
+    onDataChanged?.();
     setShowAddSchoolModal(false);
     setNewNpsn('');
     setNewSchoolName('');
@@ -442,6 +488,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     }
 
     setProfiles(tenantStore.getProfiles());
+    onDataChanged?.();
     setShowAddUserModal(false);
     setNewUserName('');
     setNewUserEmail('');
@@ -544,6 +591,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     setProfiles(tenantStore.getProfiles());
     setProctors(tenantStore.getProctors());
     setStudents(tenantStore.getStudents());
+    onDataChanged?.();
     const name = accountToDelete.fullName;
     setAccountToDelete(null);
     showToast(`Akun "${name}" berhasil dihapus.`);
@@ -750,10 +798,10 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-blue-600" />
-                  Daftar Satuan Pendidikan (Sekolah Terdaftar)
+                  Data & Kelola Sekolah
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Data seluruh sekolah penyelenggara ujian berbasis komputer yang terintegrasi di platform SINTESA
+                  Tambah sekolah, pantau profil & peserta, reset sandi admin, aktif/tangguhkan akses, atau ekspor CSV
                 </p>
               </div>
 
@@ -766,7 +814,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                     placeholder="Cari NPSN, Nama, Kota..."
                     value={schoolSearchTerm}
                     onChange={(e) => setSchoolSearchTerm(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 w-44 sm:w-56"
+                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 w-44 sm:w-52"
                   />
                 </div>
 
@@ -792,6 +840,15 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                   <option value="negeri">Negeri</option>
                   <option value="swasta">Swasta</option>
                 </select>
+
+                <button
+                  onClick={handleExportSchoolsCsv}
+                  className="px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition"
+                  title="Ekspor daftar sekolah ke CSV"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
 
                 <button
                   onClick={() => setShowAddSchoolModal(true)}
@@ -881,13 +938,21 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
+                          <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
                             <button
                               onClick={() => setSelectedSchoolDetail(sch)}
                               className="px-2.5 py-1 text-slate-700 hover:bg-slate-100 border border-slate-300 rounded text-[11px] font-medium"
                               title="Lihat Detail Profil Sekolah"
                             >
                               Detail
+                            </button>
+                            <button
+                              onClick={() => handleResetSchoolAdminPassword(sch)}
+                              className="px-2 py-1 text-amber-700 border border-amber-200 hover:bg-amber-50 rounded text-[11px] font-medium inline-flex items-center gap-1"
+                              title="Reset Password Admin Sekolah"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Reset PW</span>
                             </button>
                             <button
                               onClick={() => handleToggleSchoolStatus(sch)}
@@ -920,12 +985,11 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       )}
 
       {/* =========================================================================
-          VIEW 2: DATA PENGGUNA (Rekapitulasi Pengguna Setiap Sekolah Termasuk Proktor)
+          VIEW 2: PENGGUNA & PESERTA (Gabungan Data Peserta, Data Pengguna & Akun Superadmin)
          ========================================================================= */}
-      {/* =========================================================================
-          VIEW 2: DATA PENGGUNA (Alur: Pilih Sekolah -> Pilih Peran -> Username, Password, Aksi)
-         ========================================================================= */}
-      {activeSubTab === 'data_pengguna' && (
+      {(activeSubTab === 'data_pengguna' ||
+        activeSubTab === 'data_peserta' ||
+        activeSubTab === 'pengaturan_akun') && (
         <div className="space-y-4">
           {/* Top Summary KPI Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -954,57 +1018,105 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
             </div>
           </div>
 
-          {/* TAHAP 1: PILIH NAMA SEKOLAH (Atau Daftar Akun Super Admin Pusat) */}
-          {!selectedUserSchool && !showCenterAdmins && (
+          {/* Unified Simple Mode Switcher Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl w-fit">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserViewMode('sekolah');
+                  setShowCenterAdmins(false);
+                  handleSubTabChange('data_pengguna');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                  userViewMode === 'sekolah'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Akun per Sekolah</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUserViewMode('peserta');
+                  setSelectedUserSchoolId(null);
+                  setShowCenterAdmins(false);
+                  handleSubTabChange('data_peserta');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                  userViewMode === 'peserta'
+                    ? 'bg-white text-emerald-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Daftar Peserta ({students.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUserViewMode('superadmin');
+                  setSelectedUserSchoolId(null);
+                  setShowCenterAdmins(false);
+                  handleSubTabChange('pengaturan_akun');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                  userViewMode === 'superadmin'
+                    ? 'bg-white text-purple-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Akun Superadmin</span>
+              </button>
+            </div>
+
+            {userViewMode !== 'superadmin' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewUserRole(userViewMode === 'peserta' ? 'student' : 'school_admin');
+                  setNewUserSchoolId(selectedUserSchool?.id || schools[0]?.id || '');
+                  setShowAddUserModal(true);
+                }}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-xs self-start sm:self-auto"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{userViewMode === 'peserta' ? 'Tambah Peserta / Akun' : 'Tambah Pengguna'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* MODE 1: AKUN PER SEKOLAH */}
+          {userViewMode === 'sekolah' && !selectedUserSchool && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-blue-600" />
-                    Langkah 1: Pilih Satuan Pendidikan (Nama Sekolah)
+                    Akun Pengguna per Satuan Pendidikan
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Pilih salah satu sekolah untuk melihat pilihan peran (Admin, Pengawas/Proktor, Peserta Ujian) beserta username & password-nya
+                    Pilih sekolah untuk melihat dan mengelola akun Admin, Pengawas/Proktor, dan Peserta Ujian
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCenterAdmins(true)}
-                    className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-                    <span>Akun Super Admin Pusat</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewUserRole('school_admin');
-                      setNewUserSchoolId(schools[0]?.id || '');
-                      setShowAddUserModal(true);
-                    }}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Tambah Pengguna</span>
-                  </button>
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Cari nama sekolah, NPSN, atau kota..."
+                    value={userSchoolSearch}
+                    onChange={(e) => setUserSchoolSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
 
-              {/* Search Sekolah */}
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Cari nama sekolah, NPSN, atau kabupaten/kota..."
-                  value={userSchoolSearch}
-                  onChange={(e) => setUserSchoolSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              {/* Tabel Seluruh Nama Sekolah */}
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
@@ -1089,7 +1201,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                                 }}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition"
                               >
-                                <span>Pilih Sekolah</span>
+                                <span>Buka Akun</span>
                                 <ChevronRight className="w-3.5 h-3.5" />
                               </button>
                             </td>
@@ -1103,119 +1215,9 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
             </div>
           )}
 
-          {/* OPSIONAL: AKUN SUPER ADMIN PUSAT */}
-          {showCenterAdmins && !selectedUserSchool && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowCenterAdmins(false)}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Kembali ke Daftar Sekolah</span>
-                  </button>
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">Akun Super Admin Pusat</h2>
-                    <p className="text-[11px] text-slate-500">Daftar akun pengelola tingkat pusat SINTESA</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewUserRole('super_admin');
-                    setShowAddUserModal(true);
-                  }}
-                  className="px-3 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Super Admin</span>
-                </button>
-              </div>
-
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-3 w-12">No</th>
-                      <th className="py-2.5 px-3">Nama Lengkap</th>
-                      <th className="py-2.5 px-3">Username</th>
-                      <th className="py-2.5 px-3">Password</th>
-                      <th className="py-2.5 px-3 text-center">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {profiles
-                      .filter((p) => p.role === 'super_admin')
-                      .map((p, idx) => {
-                        const row: SchoolAccountRow = {
-                          rowKey: `center-${p.id}`,
-                          sourceType: 'profile',
-                          profileId: p.id,
-                          schoolId: null,
-                          role: 'super_admin',
-                          fullName: p.full_name,
-                          subtitle: 'Super Admin Pusat',
-                          username: p.email,
-                          password: p.password || 'password123',
-                          phone: p.phone,
-                        };
-                        const isVisible = !!visiblePasswords[row.rowKey];
-                        return (
-                          <tr key={row.rowKey} className="hover:bg-slate-50/80 transition">
-                            <td className="py-3 px-3 text-slate-400 font-mono">{idx + 1}</td>
-                            <td className="py-3 px-3">
-                              <div className="font-bold text-slate-900">{row.fullName}</div>
-                              <div className="text-[10px] text-purple-700 font-semibold">{row.subtitle}</div>
-                            </td>
-                            <td className="py-3 px-3 font-mono font-semibold text-slate-800">{row.username}</td>
-                            <td className="py-3 px-3 font-mono">
-                              <div className="flex items-center gap-1.5">
-                                <span className="px-2 py-0.5 bg-slate-100 rounded border border-slate-200 text-slate-800">
-                                  {isVisible ? row.password : '••••••••'}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleTogglePasswordVisibility(row.rowKey)}
-                                  className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100"
-                                  title={isVisible ? 'Sembunyikan Password' : 'Lihat Password'}
-                                >
-                                  {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditAccount(row)}
-                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleResetPasswordAccount(row)}
-                                  className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold"
-                                >
-                                  Reset
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* TAHAP 2 & 3: PILIHAN PERAN SEKOLAH -> USERNAME, PASSWORD & AKSI */}
-          {selectedUserSchool && (
+          {/* MODE 1B: DETAIL PERAN & AKUN SEKOLAH TERPILIH */}
+          {userViewMode === 'sekolah' && selectedUserSchool && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-5">
-              {/* Breadcrumb & Header Sekolah Terpilih */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div className="space-y-1.5">
                   <button
@@ -1265,82 +1267,71 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                 </div>
               </div>
 
-              {/* TAHAP 2: PILIHAN PERAN PENGGUNA SEKOLAH TERSEBUT */}
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Langkah 2: Pilih Peran Pengguna di {selectedUserSchool.name}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(
-                    [
-                      {
-                        key: 'school_admin' as const,
-                        label: 'Admin Sekolah',
-                        desc: 'Pengelola operasional & data sekolah',
-                        count: buildAccountsForSchoolRole(selectedUserSchool.id, 'school_admin').length,
-                        activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm',
-                        badgeCls: 'bg-white/20 text-white',
-                        idleBadgeCls: 'bg-blue-100 text-blue-800',
-                      },
-                      {
-                        key: 'proctor' as const,
-                        label: 'Pengawas / Proktor',
-                        desc: 'Guru pengawas & proktor ruang ujian',
-                        count: buildAccountsForSchoolRole(selectedUserSchool.id, 'proctor').length,
-                        activeCls: 'bg-amber-600 text-white border-amber-600 shadow-sm',
-                        badgeCls: 'bg-white/20 text-white',
-                        idleBadgeCls: 'bg-amber-100 text-amber-800',
-                      },
-                      {
-                        key: 'student' as const,
-                        label: 'Peserta Ujian',
-                        desc: 'Siswa peserta asesmen CBT',
-                        count: buildAccountsForSchoolRole(selectedUserSchool.id, 'student').length,
-                        activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm',
-                        badgeCls: 'bg-white/20 text-white',
-                        idleBadgeCls: 'bg-emerald-100 text-emerald-800',
-                      },
-                    ] as const
-                  ).map((roleCard) => {
-                    const isSelected = selectedUserRole === roleCard.key;
-                    return (
-                      <button
-                        key={roleCard.key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedUserRole(roleCard.key);
-                          setUserAccountSearch('');
-                        }}
-                        className={`p-3.5 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
-                          isSelected
-                            ? roleCard.activeCls
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    {
+                      key: 'school_admin' as const,
+                      label: 'Admin Sekolah',
+                      desc: 'Pengelola operasional & data sekolah',
+                      count: buildAccountsForSchoolRole(selectedUserSchool.id, 'school_admin').length,
+                      activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm',
+                      badgeCls: 'bg-white/20 text-white',
+                      idleBadgeCls: 'bg-blue-100 text-blue-800',
+                    },
+                    {
+                      key: 'proctor' as const,
+                      label: 'Pengawas / Proktor',
+                      desc: 'Guru pengawas & proktor ruang ujian',
+                      count: buildAccountsForSchoolRole(selectedUserSchool.id, 'proctor').length,
+                      activeCls: 'bg-amber-600 text-white border-amber-600 shadow-sm',
+                      badgeCls: 'bg-white/20 text-white',
+                      idleBadgeCls: 'bg-amber-100 text-amber-800',
+                    },
+                    {
+                      key: 'student' as const,
+                      label: 'Peserta Ujian',
+                      desc: 'Siswa peserta asesmen CBT',
+                      count: buildAccountsForSchoolRole(selectedUserSchool.id, 'student').length,
+                      activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm',
+                      badgeCls: 'bg-white/20 text-white',
+                      idleBadgeCls: 'bg-emerald-100 text-emerald-800',
+                    },
+                  ] as const
+                ).map((roleCard) => {
+                  const isSelected = selectedUserRole === roleCard.key;
+                  return (
+                    <button
+                      key={roleCard.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedUserRole(roleCard.key);
+                        setUserAccountSearch('');
+                      }}
+                      className={`p-3.5 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? roleCard.activeCls
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold text-xs sm:text-sm">{roleCard.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${isSelected ? 'text-white/85' : 'text-slate-500'}`}>
+                          {roleCard.desc}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
+                          isSelected ? roleCard.badgeCls : roleCard.idleBadgeCls
                         }`}
                       >
-                        <div>
-                          <div className="font-bold text-xs sm:text-sm">{roleCard.label}</div>
-                          <div
-                            className={`text-[10px] mt-0.5 ${
-                              isSelected ? 'text-white/85' : 'text-slate-500'
-                            }`}
-                          >
-                            {roleCard.desc}
-                          </div>
-                        </div>
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-black font-mono shrink-0 ${
-                            isSelected ? roleCard.badgeCls : roleCard.idleBadgeCls
-                          }`}
-                        >
-                          {roleCard.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        {roleCard.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* TAHAP 3: TABEL USERNAME, PASSWORD & AKSI */}
               {(() => {
                 const roleAccounts = buildAccountsForSchoolRole(selectedUserSchool.id, selectedUserRole).filter(
                   (acc) =>
@@ -1353,7 +1344,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                   <div className="space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Langkah 3: Daftar Akun (Username, Password & Aksi)
+                        Daftar Akun (Username, Password & Aksi)
                       </div>
                       <div className="relative w-full sm:w-72">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
@@ -1477,161 +1468,229 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
               })()}
             </div>
           )}
-        </div>
-      )}
 
-      {/* =========================================================================
-          VIEW 3: DATA PESERTA (Peserta Didik Seluruh Satuan Pendidikan)
-         ========================================================================= */}
-      {activeSubTab === 'data_peserta' && (
-        <div className="space-y-4">
-          {/* Top Counters */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Total Peserta Terdaftar</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{students.length}</div>
-              <div className="text-[10px] text-emerald-600 font-semibold mt-0.5">Seluruh Satuan Pendidikan</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Peserta Laki-Laki</div>
-              <div className="text-2xl font-black text-blue-700 mt-1">
-                {students.filter((st) => st.gender === 'L').length}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Siswa</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Peserta Perempuan</div>
-              <div className="text-2xl font-black text-pink-700 mt-1">
-                {students.filter((st) => st.gender === 'P').length}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Siswi</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Status Keaktifan</div>
-              <div className="text-2xl font-black text-emerald-600 mt-1">100%</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Terverifikasi NISN</div>
-            </div>
-          </div>
-
-          {/* Table Container */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-blue-600" />
-                  Pangkalan Data Peserta Didik Asesmen Digital
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Daftar seluruh peserta didik dari satuan pendidikan yang berhak mengikuti asesmen SINTESA
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                  <input
-                    type="text"
-                    placeholder="Cari NISN, nama peserta..."
-                    value={studentSearchTerm}
-                    onChange={(e) => setStudentSearchTerm(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 w-44 sm:w-56"
-                  />
+          {/* MODE 2: SEMUA PESERTA LINTAS SEKOLAH */}
+          {userViewMode === 'peserta' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-emerald-600" />
+                    Daftar Peserta Ujian (Semua Sekolah)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Cari NISN/nama peserta lintas satuan pendidikan dan cetak kartu login ujian
+                  </p>
                 </div>
 
-                <select
-                  value={studentSchoolFilter}
-                  onChange={(e) => setStudentSchoolFilter(e.target.value)}
-                  className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 bg-white max-w-xs truncate"
-                >
-                  <option value="all">Semua Sekolah</option>
-                  {schools.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Cari NISN, nama peserta..."
+                      value={studentSearchTerm}
+                      onChange={(e) => setStudentSearchTerm(e.target.value)}
+                      className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 w-44 sm:w-56"
+                    />
+                  </div>
 
-                <select
-                  value={studentGenderFilter}
-                  onChange={(e) => setStudentGenderFilter(e.target.value as any)}
-                  className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 bg-white"
-                >
-                  <option value="all">Semua Gender</option>
-                  <option value="L">Laki-laki (L)</option>
-                  <option value="P">Perempuan (P)</option>
-                </select>
+                  <select
+                    value={studentSchoolFilter}
+                    onChange={(e) => setStudentSchoolFilter(e.target.value)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 bg-white max-w-xs truncate"
+                  >
+                    <option value="all">Semua Sekolah</option>
+                    {schools.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={studentGenderFilter}
+                    onChange={(e) => setStudentGenderFilter(e.target.value as any)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 bg-white"
+                  >
+                    <option value="all">Semua Gender</option>
+                    <option value="L">Laki-laki (L)</option>
+                    <option value="P">Perempuan (P)</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            {/* Students Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">No</th>
-                    <th className="py-2.5 px-3">NISN & NIS</th>
-                    <th className="py-2.5 px-3">Nama Lengkap Peserta</th>
-                    <th className="py-2.5 px-3">Satuan Pendidikan</th>
-                    <th className="py-2.5 px-3">Kelas / Rombel</th>
-                    <th className="py-2.5 px-3 text-center">Gender</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.length === 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-400">
-                        Tidak ada data peserta didik yang cocok.
-                      </td>
+                      <th className="py-2.5 px-3">No</th>
+                      <th className="py-2.5 px-3">NISN & NIS</th>
+                      <th className="py-2.5 px-3">Nama Lengkap Peserta</th>
+                      <th className="py-2.5 px-3">Satuan Pendidikan</th>
+                      <th className="py-2.5 px-3">Kelas / Rombel</th>
+                      <th className="py-2.5 px-3 text-center">Gender</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Aksi</th>
                     </tr>
-                  ) : (
-                    filteredStudents.map((st, idx) => (
-                      <tr key={st.id} className="hover:bg-slate-50/80 transition">
-                        <td className="py-3 px-3 text-slate-400 font-mono">{idx + 1}</td>
-                        <td className="py-3 px-3 font-mono">
-                          <div className="font-bold text-blue-700">{st.nisn}</div>
-                          <div className="text-[10px] text-slate-400">NIS: {st.nis || '-'}</div>
-                        </td>
-                        <td className="py-3 px-3 font-bold text-slate-900">{st.full_name}</td>
-                        <td className="py-3 px-3 text-slate-700">
-                          <div>{getSchoolName(st.school_id)}</div>
-                          <div className="text-[10px] font-mono text-slate-400">NPSN: {getSchoolNpsn(st.school_id)}</div>
-                        </td>
-                        <td className="py-3 px-3 font-medium text-slate-800">{st.class_name || 'Kelas 6'}</td>
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              st.gender === 'L' ? 'bg-blue-100 text-blue-700' : 'bg-pink-100 text-pink-700'
-                            }`}
-                          >
-                            {st.gender}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                            Aktif
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            onClick={() => setSelectedStudentForCard(st)}
-                            className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded text-[11px] font-semibold border border-blue-200 transition inline-flex items-center gap-1"
-                          >
-                            <Printer className="w-3 h-3" />
-                            <span>Kartu Peserta</span>
-                          </button>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                          Tidak ada data peserta didik yang cocok.
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      filteredStudents.map((st, idx) => (
+                        <tr key={st.id} className="hover:bg-slate-50/80 transition">
+                          <td className="py-3 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                          <td className="py-3 px-3 font-mono">
+                            <div className="font-bold text-blue-700">{st.nisn}</div>
+                            <div className="text-[10px] text-slate-400">NIS: {st.nis || '-'}</div>
+                          </td>
+                          <td className="py-3 px-3 font-bold text-slate-900">{st.full_name}</td>
+                          <td className="py-3 px-3 text-slate-700">
+                            <div>{getSchoolName(st.school_id)}</div>
+                            <div className="text-[10px] font-mono text-slate-400">NPSN: {getSchoolNpsn(st.school_id)}</div>
+                          </td>
+                          <td className="py-3 px-3 font-medium text-slate-800">{st.class_name || 'Kelas 6'}</td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                st.gender === 'L' ? 'bg-blue-100 text-blue-700' : 'bg-pink-100 text-pink-700'
+                              }`}
+                            >
+                              {st.gender}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              Aktif
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <button
+                              onClick={() => setSelectedStudentForCard(st)}
+                              className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded text-[11px] font-semibold border border-blue-200 transition inline-flex items-center gap-1"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>Kartu Peserta</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* MODE 3: AKUN SUPERADMIN (Profil Saya + Daftar Super Admin Pusat) */}
+          {userViewMode === 'superadmin' && (
+            <div className="space-y-4">
+              <TkaPengaturanAkunView compact />
+
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Daftar Akun Super Admin Pusat</h2>
+                    <p className="text-[11px] text-slate-500">
+                      Kelola administrator pusat yang memiliki akses penuh platform SINTESA
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewUserRole('super_admin');
+                      setShowAddUserModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition self-start sm:self-auto"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Super Admin</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3 w-12">No</th>
+                        <th className="py-2.5 px-3">Nama Lengkap</th>
+                        <th className="py-2.5 px-3">Username</th>
+                        <th className="py-2.5 px-3">Password</th>
+                        <th className="py-2.5 px-3 text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {profiles
+                        .filter((p) => p.role === 'super_admin')
+                        .map((p, idx) => {
+                          const row: SchoolAccountRow = {
+                            rowKey: `center-${p.id}`,
+                            sourceType: 'profile',
+                            profileId: p.id,
+                            schoolId: null,
+                            role: 'super_admin',
+                            fullName: p.full_name,
+                            subtitle: 'Super Admin Pusat',
+                            username: p.email,
+                            password: p.password || 'password123',
+                            phone: p.phone,
+                          };
+                          const isVisible = !!visiblePasswords[row.rowKey];
+                          return (
+                            <tr key={row.rowKey} className="hover:bg-slate-50/80 transition">
+                              <td className="py-3 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                              <td className="py-3 px-3">
+                                <div className="font-bold text-slate-900">{row.fullName}</div>
+                                <div className="text-[10px] text-purple-700 font-semibold">{row.subtitle}</div>
+                              </td>
+                              <td className="py-3 px-3 font-mono font-semibold text-slate-800">{row.username}</td>
+                              <td className="py-3 px-3 font-mono">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="px-2 py-0.5 bg-slate-100 rounded border border-slate-200 text-slate-800">
+                                    {isVisible ? row.password : '••••••••'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTogglePasswordVisibility(row.rowKey)}
+                                    className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100"
+                                    title={isVisible ? 'Sembunyikan Password' : 'Lihat Password'}
+                                  >
+                                    {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditAccount(row)}
+                                    className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetPasswordAccount(row)}
+                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold"
+                                  >
+                                    Reset
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1761,7 +1820,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
             </div>
 
             <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => {
                     setSelectedUserSchoolId(selectedSchoolDetail.id);
@@ -1772,7 +1831,14 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                   }}
                   className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold border border-blue-200"
                 >
-                  Lihat Semua Akun Pengguna
+                  Lihat Akun Pengguna
+                </button>
+                <button
+                  onClick={() => handleResetSchoolAdminPassword(selectedSchoolDetail)}
+                  className="px-3 py-1.5 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-lg text-xs font-semibold border border-amber-200 inline-flex items-center gap-1"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Reset Sandi Admin</span>
                 </button>
                 <button
                   onClick={() => setSchoolToDelete(selectedSchoolDetail)}
@@ -2336,6 +2402,32 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                 <span>Ya, Hapus Sekolah</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 8: HASIL RESET PASSWORD ADMIN SEKOLAH */}
+      {resetSchoolPassModal && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4 animate-in fade-in zoom-in-95">
+            <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-base">Sandi Admin Sekolah Direset</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Kata sandi sementara untuk Admin <strong>{resetSchoolPassModal.school.name}</strong>:
+              </p>
+            </div>
+            <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl font-mono text-base font-black text-blue-700 tracking-wider select-all">
+              {resetSchoolPassModal.tempPass}
+            </div>
+            <button
+              type="button"
+              onClick={() => setResetSchoolPassModal(null)}
+              className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition"
+            >
+              Tutup
+            </button>
           </div>
         </div>
       )}

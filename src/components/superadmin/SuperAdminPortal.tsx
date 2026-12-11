@@ -4,8 +4,6 @@ import { TutWuriLogo } from '../common/TutWuriLogo';
 import { TkaDashboardView } from './views/TkaDashboardView';
 import { TkaDataMasterView } from './views/TkaDataMasterView';
 import { TkaVerifikasiPendaftaranView } from './views/TkaVerifikasiPendaftaranView';
-import { TkaKelolaSekolahView } from './views/TkaKelolaSekolahView';
-import { TkaPengaturanAkunView } from './views/TkaPengaturanAkunView';
 import { TkaManajemenUjianView } from './views/TkaManajemenUjianView';
 import { TkaBankSoalPusatView } from './views/TkaBankSoalPusatView';
 import { TkaKalenderUjianView } from './views/TkaKalenderUjianView';
@@ -30,7 +28,6 @@ import {
   Users,
   ShieldCheck,
   Radio,
-  UserCog,
   Bell,
   CheckCircle,
   XCircle,
@@ -135,11 +132,11 @@ export const SuperAdminPortal: React.FC = () => {
         return;
       }
       setActiveMenu('sekolah_pengguna');
-      if (menu === 'kelola_sekolah') setActiveSubMenu('kelola_sekolah');
+      if (menu === 'kelola_sekolah') setActiveSubMenu('data_sekolah');
       else if (menu === 'data_peserta' || menu === 'peserta') setActiveSubMenu('data_peserta');
       else if (menu === 'pengaturan_akun') setActiveSubMenu('pengaturan_akun');
       else if (menu === 'manajemen_pengguna') setActiveSubMenu(sub || 'data_pengguna');
-      else setActiveSubMenu(sub || 'data_sekolah');
+      else setActiveSubMenu(sub === 'kelola_sekolah' ? 'data_sekolah' : sub || 'data_sekolah');
       return;
     }
 
@@ -599,80 +596,40 @@ export const SuperAdminPortal: React.FC = () => {
                   <button
                     onClick={() => setActiveSubMenu('data_sekolah')}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'data_sekolah' || !activeSubMenu
+                      activeSubMenu === 'data_sekolah' || activeSubMenu === 'kelola_sekolah' || !activeSubMenu
                         ? 'bg-white text-blue-700 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     <Building2 className="w-3.5 h-3.5" />
-                    <span>Data Sekolah ({schools.length})</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveSubMenu('kelola_sekolah')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'kelola_sekolah'
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Sliders className="w-3.5 h-3.5" />
-                    <span>Kelola Sekolah</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveSubMenu('data_peserta')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'data_peserta'
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Data Peserta ({students.length})</span>
+                    <span>Data & Kelola Sekolah ({schools.length})</span>
                   </button>
                   <button
                     onClick={() => setActiveSubMenu('data_pengguna')}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'data_pengguna'
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>Data Pengguna</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveSubMenu('pengaturan_akun')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'data_pengguna' ||
+                      activeSubMenu === 'data_peserta' ||
                       activeSubMenu === 'pengaturan_akun'
                         ? 'bg-white text-blue-700 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <UserCog className="w-3.5 h-3.5" />
-                    <span>Akun Superadmin</span>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Pengguna & Peserta ({students.length} Siswa)</span>
                   </button>
                 </div>
               </div>
 
-              {activeSubMenu === 'kelola_sekolah' && <TkaKelolaSekolahView />}
-              {activeSubMenu === 'pengaturan_akun' && <TkaPengaturanAkunView />}
-              {activeSubMenu === 'data_pengguna' && (
-                <TkaDataMasterView
-                  subTab="data_pengguna"
-                  standaloneSection="manajemen_pengguna"
-                  hideTopBar
-                  onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
-                />
-              )}
-              {activeSubMenu !== 'kelola_sekolah' &&
-                activeSubMenu !== 'pengaturan_akun' &&
-                activeSubMenu !== 'data_pengguna' && (
-                  <TkaDataMasterView
-                    subTab={activeSubMenu || 'data_sekolah'}
-                    hideTopBar
-                    onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
-                  />
-                )}
+              <TkaDataMasterView
+                subTab={
+                  activeSubMenu === 'kelola_sekolah'
+                    ? 'data_sekolah'
+                    : activeSubMenu || 'data_sekolah'
+                }
+                hideTopBar
+                onDataChanged={() => setRefreshTick((n) => n + 1)}
+                onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
+              />
             </div>
           )}
 

@@ -10,7 +10,11 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
-export const TkaPengaturanAkunView: React.FC = () => {
+interface TkaPengaturanAkunViewProps {
+  compact?: boolean;
+}
+
+export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ compact = false }) => {
   const { user, updateCurrentUser } = useAuth();
   const [fullName, setFullName] = useState(user?.full_name || 'Administrator Pusat');
   const [email] = useState(user?.email || 'admin@kemdikbud.edujian.id');
@@ -142,15 +146,17 @@ export const TkaPengaturanAkunView: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
-        <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-          <User className="w-4 h-4 text-blue-600" />
-          Pengaturan Akun & Keamanan Akses Super Admin
-        </h2>
-        <p className="text-xs text-slate-500">
-          Kelola profil identitas administrator Pusat Asesmen Pendidikan dan konfigurasi kata sandi
-        </p>
-      </div>
+      {!compact && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
+          <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <User className="w-4 h-4 text-blue-600" />
+            Pengaturan Akun & Keamanan Akses Super Admin
+          </h2>
+          <p className="text-xs text-slate-500">
+            Kelola profil identitas administrator Pusat Asesmen Pendidikan dan konfigurasi kata sandi
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         {/* Form Profil */}
