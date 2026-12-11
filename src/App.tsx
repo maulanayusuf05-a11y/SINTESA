@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { Navbar } from './components/common/Navbar';
-import { Sidebar } from './components/common/Sidebar';
 import { LoginPage } from './components/auth/LoginPage';
 import { RegisterSchoolPage } from './components/auth/RegisterSchoolPage';
 import { ForgotPasswordModal } from './components/auth/ForgotPasswordModal';
@@ -15,7 +13,6 @@ const MainAppContent: React.FC = () => {
   const { user, role, isLoading } = useAuth();
 
   // Navigation & View States
-  const [activeTab, setActiveTab] = useState<string>('overview');
   const [authView, setAuthView] = useState<'login' | 'register'>('login');
   const [showForgotModal, setShowForgotModal] = useState<boolean>(false);
 
@@ -90,25 +87,20 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  // Logged In: Student Layout
-  return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-900">
-      <Navbar />
+  // Khusus Peserta Ujian (Tampilan ANBK Mobile-Native)
+  if (role === 'student') {
+    return (
+      <>
+        <StudentDashboard />
+        <ForgotPasswordModal
+          isOpen={showForgotModal}
+          onClose={() => setShowForgotModal(false)}
+        />
+      </>
+    );
+  }
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-7xl w-full mx-auto">
-        <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
-
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          {role === 'student' && <StudentDashboard activeTab={activeTab} />}
-        </main>
-      </div>
-
-      <ForgotPasswordModal
-        isOpen={showForgotModal}
-        onClose={() => setShowForgotModal(false)}
-      />
-    </div>
-  );
+  return null;
 };
 
 export default function App() {
