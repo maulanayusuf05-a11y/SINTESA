@@ -25,10 +25,12 @@ import {
 
 interface TkaVerifikasiPendaftaranViewProps {
   onSchoolApproved?: () => void;
+  compact?: boolean;
 }
 
 export const TkaVerifikasiPendaftaranView: React.FC<TkaVerifikasiPendaftaranViewProps> = ({
   onSchoolApproved,
+  compact = false,
 }) => {
   const [schools, setSchools] = useState<School[]>(() => tenantStore.getSchools());
   const [filterTab, setFilterTab] = useState<'pending' | 'active' | 'suspended' | 'all'>('pending');
@@ -84,46 +86,49 @@ export const TkaVerifikasiPendaftaranView: React.FC<TkaVerifikasiPendaftaranView
       type: 'error',
       message: `Pendaftaran sekolah "${selectedSchool.name}" ditolak dengan catatan: "${rejectReason}".`,
     });
+    if (onSchoolApproved) onSchoolApproved();
     setTimeout(() => setActionFeedback(null), 5000);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-6 rounded-2xl shadow-sm border border-blue-800/40 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[11px] font-bold tracking-wide uppercase flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-                Manajemen Sekolah • Posko Pusat
-              </span>
-              {pendingCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black uppercase tracking-wider animate-pulse">
-                  {pendingCount} Permohonan Baru
+      {!compact && (
+        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-6 rounded-2xl shadow-sm border border-blue-800/40 relative overflow-hidden">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[11px] font-bold tracking-wide uppercase flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
+                  Manajemen Sekolah • Posko Pusat
                 </span>
-              )}
+                {pendingCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black uppercase tracking-wider animate-pulse">
+                    {pendingCount} Permohonan Baru
+                  </span>
+                )}
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                Manajemen Sekolah • Verifikasi Pendaftaran Sekolah Baru
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
+                Tinjau, validasi keabsahan NPSN Dapodik, dan setujui permohonan pendaftaran satuan pendidikan
+                agar dapat bergabung dan mengakses ekosistem ujian digital SINTESA.
+              </p>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Manajemen Sekolah • Verifikasi Pendaftaran Sekolah Baru
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-              Tinjau, validasi keabsahan NPSN Dapodik, dan setujui permohonan pendaftaran satuan pendidikan
-              agar dapat bergabung dan mengakses ekosistem ujian digital SINTESA.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="bg-white/10 backdrop-blur-xs px-4 py-3 rounded-xl border border-white/10 text-center">
-              <div className="text-2xl font-black text-amber-300">{pendingCount}</div>
-              <div className="text-[11px] text-slate-300 font-medium">Menunggu Validasi</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-xs px-4 py-3 rounded-xl border border-white/10 text-center">
-              <div className="text-2xl font-black text-emerald-300">{activeCount}</div>
-              <div className="text-[11px] text-slate-300 font-medium">Terverifikasi Aktif</div>
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="bg-white/10 backdrop-blur-xs px-4 py-3 rounded-xl border border-white/10 text-center">
+                <div className="text-2xl font-black text-amber-300">{pendingCount}</div>
+                <div className="text-[11px] text-slate-300 font-medium">Menunggu Validasi</div>
+              </div>
+              <div className="bg-white/10 backdrop-blur-xs px-4 py-3 rounded-xl border border-white/10 text-center">
+                <div className="text-2xl font-black text-emerald-300">{activeCount}</div>
+                <div className="text-[11px] text-slate-300 font-medium">Terverifikasi Aktif</div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Action Feedback Notification */}
       {actionFeedback && (
@@ -344,6 +349,7 @@ export const TkaVerifikasiPendaftaranView: React.FC<TkaVerifikasiPendaftaranView
                         onClick={() => {
                           tenantStore.updateSchoolStatus(school.id, 'suspended', 'Ditangguhkan sementara oleh Superadmin');
                           setSchools(tenantStore.getSchools());
+                          if (onSchoolApproved) onSchoolApproved();
                         }}
                         className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition"
                         title="Tangguhkan sementara jika ada pelanggaran"
@@ -377,7 +383,7 @@ export const TkaVerifikasiPendaftaranView: React.FC<TkaVerifikasiPendaftaranView
 
       {/* Modal Detail Pendaftaran */}
       {selectedSchool && !showRejectModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
@@ -490,7 +496,7 @@ export const TkaVerifikasiPendaftaranView: React.FC<TkaVerifikasiPendaftaranView
 
       {/* Modal Tolak Pendaftaran */}
       {showRejectModal && selectedSchool && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center gap-2 text-rose-600 font-bold text-base">
               <AlertCircle className="w-5 h-5 shrink-0" />

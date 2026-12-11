@@ -57,10 +57,11 @@ import {
 export const SuperAdminPortal: React.FC = () => {
   const { logout, user } = useAuth();
 
-  // Navigation State (8 menu utama datar tanpa akordion berlapis)
+  // Navigation State (7 menu utama datar tanpa akordion berlapis)
   const [activeMenu, setActiveMenu] = useState<string>('dashboard');
   const [activeSubMenu, setActiveSubMenu] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [, setRefreshTick] = useState<number>(0);
 
   const systemSettings = tkaStore.getSystemSettings();
 
@@ -68,9 +69,10 @@ export const SuperAdminPortal: React.FC = () => {
   const schools = tenantStore.getSchools();
   const students = tenantStore.getStudents();
 
-  // Modals state for Alert (Notification) & User (School Permission Requests)
+  // Modals state for Alert (Notification) & User (Verifikasi Sekolah + Permohonan Izin)
   const [showAlertModal, setShowAlertModal] = useState<boolean>(false);
   const [showPermissionModal, setShowPermissionModal] = useState<boolean>(false);
+  const [userModalTab, setUserModalTab] = useState<'verifikasi' | 'izin'>('verifikasi');
   const [permissionFilter, setPermissionFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [showNewPermModal, setShowNewPermModal] = useState<boolean>(false);
   const [rejectingPerm, setRejectingPerm] = useState<SchoolPermissionRequest | null>(null);
@@ -100,6 +102,7 @@ export const SuperAdminPortal: React.FC = () => {
 
   // Total alert notifications count (Verifikasi pending + Tiket bantuan open + Permohonan izin pending)
   const totalAlertCount = pendingCount + openTicketCount + pendingPermCount;
+  const totalUserBadgeCount = pendingCount + pendingPermCount;
 
   const navigateTo = (menu: string, sub = '') => {
     // 1. Beranda
@@ -109,14 +112,14 @@ export const SuperAdminPortal: React.FC = () => {
       return;
     }
 
-    // 2. Verifikasi Sekolah (Menu Mandiri)
+    // Verifikasi Sekolah -> dibuka melalui modal ikon User di header kanan atas
     if (menu === 'verifikasi_sekolah' || menu === 'verifikasi_pendaftaran') {
-      setActiveMenu('verifikasi_sekolah');
-      setActiveSubMenu('');
+      setUserModalTab('verifikasi');
+      setShowPermissionModal(true);
       return;
     }
 
-    // 3. Sekolah & Pengguna (termasuk rute lama)
+    // 2. Sekolah & Pengguna (termasuk rute lama)
     if (
       menu === 'sekolah_pengguna' ||
       menu === 'data_master' ||
@@ -127,8 +130,8 @@ export const SuperAdminPortal: React.FC = () => {
       menu === 'pengaturan_akun'
     ) {
       if (sub === 'verifikasi_pendaftaran') {
-        setActiveMenu('verifikasi_sekolah');
-        setActiveSubMenu('');
+        setUserModalTab('verifikasi');
+        setShowPermissionModal(true);
         return;
       }
       setActiveMenu('sekolah_pengguna');
@@ -336,16 +339,23 @@ export const SuperAdminPortal: React.FC = () => {
             )}
           </button>
 
-          {/* SIMBOL USER (Sekolah yang Meminta Izin) */}
+          {/* SIMBOL USER (Verifikasi Pendaftaran Sekolah & Permohonan Izin Sekolah) */}
           <button
-            onClick={() => setShowPermissionModal(true)}
+            onClick={() => {
+              setUserModalTab(pendingCount > 0 ? 'verifikasi' : pendingPermCount > 0 ? 'izin' : 'verifikasi');
+              setShowPermissionModal(true);
+            }}
             className="relative p-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition cursor-pointer border border-transparent hover:border-blue-200"
-            title="Sekolah yang Meminta Izin (Permohonan Izin Operasional, Sesi & Ujian Susulan)"
+            title="Verifikasi Sekolah & Permohonan Izin Satuan Pendidikan"
           >
             <UserCheck className="w-5 h-5" />
-            {pendingPermCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-blue-600 text-white text-[10px] font-black flex items-center justify-center shadow-xs">
-                {pendingPermCount}
+            {totalUserBadgeCount > 0 && (
+              <span
+                className={`absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full text-[10px] font-black flex items-center justify-center shadow-xs ${
+                  pendingCount > 0 ? 'bg-amber-500 text-slate-950' : 'bg-blue-600 text-white'
+                }`}
+              >
+                {totalUserBadgeCount}
               </span>
             )}
           </button>
@@ -415,7 +425,7 @@ export const SuperAdminPortal: React.FC = () => {
               </button>
             </div>
 
-            {/* Navigation Menu List — 8 Menu Datar Praktis */}
+            {/* Navigation Menu List — 7 Menu Datar Praktis */}
             <nav className="p-2.5 space-y-1 text-xs">
               {/* SECTION 1: MENU UTAMA */}
               <div className="px-3 pt-2 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
@@ -437,33 +447,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </button>
 
-              {/* 2. Verifikasi Sekolah (Menu Mandiri) */}
-              <button
-                onClick={() => navigateTo('verifikasi_sekolah')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
-                  activeMenu === 'verifikasi_sekolah'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-50 font-medium'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <ShieldCheck className={`w-4 h-4 shrink-0 ${activeMenu === 'verifikasi_sekolah' ? 'text-white' : 'text-amber-600'}`} />
-                  <span className="truncate">Verifikasi Sekolah</span>
-                </div>
-                {pendingCount > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
-                      activeMenu === 'verifikasi_sekolah'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-amber-500 text-slate-950'
-                    }`}
-                  >
-                    {pendingCount}
-                  </span>
-                )}
-              </button>
-
-              {/* 3. Sekolah & Pengguna */}
+              {/* 2. Sekolah & Pengguna */}
               <button
                 onClick={() => navigateTo('sekolah_pengguna', 'data_sekolah')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
@@ -601,12 +585,7 @@ export const SuperAdminPortal: React.FC = () => {
             <TkaDashboardView onNavigate={(menu, sub) => navigateTo(menu, sub)} />
           )}
 
-          {/* 2. VERIFIKASI SEKOLAH (MENU MANDIRI) */}
-          {activeMenu === 'verifikasi_sekolah' && (
-            <TkaVerifikasiPendaftaranView onSchoolApproved={() => {}} />
-          )}
-
-          {/* 3. SEKOLAH & PENGGUNA */}
+          {/* 2. SEKOLAH & PENGGUNA */}
           {activeMenu === 'sekolah_pengguna' && (
             <div className="space-y-4">
               <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1105,7 +1084,7 @@ export const SuperAdminPortal: React.FC = () => {
                     }}
                     className="text-blue-600 hover:text-blue-800 font-semibold"
                   >
-                    Buka Halaman Verifikasi →
+                    Buka Verifikasi Sekolah →
                   </button>
                 </div>
 
@@ -1207,6 +1186,7 @@ export const SuperAdminPortal: React.FC = () => {
                   <button
                     onClick={() => {
                       setShowAlertModal(false);
+                      setUserModalTab('izin');
                       setShowPermissionModal(true);
                     }}
                     className="text-blue-600 hover:text-blue-800 font-semibold"
@@ -1230,6 +1210,7 @@ export const SuperAdminPortal: React.FC = () => {
                     <button
                       onClick={() => {
                         setShowAlertModal(false);
+                        setUserModalTab('izin');
                         setShowPermissionModal(true);
                       }}
                       className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shrink-0"
@@ -1258,35 +1239,37 @@ export const SuperAdminPortal: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: SEKOLAH YANG MEMINTA IZIN (DIPICU OLEH SIMBOL USER)             */}
+      {/* MODAL 2: VERIFIKASI SEKOLAH & PERMOHONAN IZIN (DIPICU OLEH SIMBOL USER)   */}
       {/* ========================================================================= */}
       {showPermissionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-200">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                   <UserCheck className="w-6 h-6 text-white" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold tracking-tight">
-                    Sekolah yang Meminta Izin (Permohonan Izin Satuan Pendidikan)
+                    Verifikasi Sekolah & Permohonan Izin
                   </h3>
                   <p className="text-xs text-blue-100">
-                    Otoritas Super Admin Pusat untuk menyetujui ujian susulan, sesi tambahan, reset massal, & dispensasi
+                    Validasi pendaftaran satuan pendidikan baru dan persetujuan izin operasional sekolah
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowNewPermModal(true)}
-                  className="px-3 py-1.5 bg-white text-blue-800 hover:bg-blue-50 rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Permohonan</span>
-                </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {userModalTab === 'izin' && (
+                  <button
+                    onClick={() => setShowNewPermModal(true)}
+                    className="px-3 py-1.5 bg-white text-blue-800 hover:bg-blue-50 rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Permohonan</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setShowPermissionModal(false)}
                   className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center text-sm transition"
@@ -1296,175 +1279,223 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
             </div>
 
-            {/* Filter Tabs */}
-            <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setPermissionFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                    permissionFilter === 'all'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  Semua ({permissionRequests.length})
-                </button>
-                <button
-                  onClick={() => setPermissionFilter('pending')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                    permissionFilter === 'pending'
-                      ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  Menunggu Persetujuan ({pendingPermCount})
-                </button>
-                <button
-                  onClick={() => setPermissionFilter('approved')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                    permissionFilter === 'approved'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  Disetujui ({permissionRequests.filter((p) => p.status === 'approved').length})
-                </button>
-                <button
-                  onClick={() => setPermissionFilter('rejected')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                    permissionFilter === 'rejected'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  Ditolak ({permissionRequests.filter((p) => p.status === 'rejected').length})
-                </button>
+            {/* Primary Tabs: Verifikasi Sekolah vs Permohonan Izin */}
+            <div className="px-6 pt-3 pb-0 bg-slate-100/70 border-b border-slate-200 flex items-center gap-2">
+              <button
+                onClick={() => setUserModalTab('verifikasi')}
+                className={`px-4 py-2.5 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-2 ${
+                  userModalTab === 'verifikasi'
+                    ? 'bg-white text-blue-700 border-blue-600 shadow-xs'
+                    : 'text-slate-600 border-transparent hover:text-slate-900'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>Verifikasi Pendaftaran Sekolah</span>
+                {pendingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setUserModalTab('izin')}
+                className={`px-4 py-2.5 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-2 ${
+                  userModalTab === 'izin'
+                    ? 'bg-white text-blue-700 border-blue-600 shadow-xs'
+                    : 'text-slate-600 border-transparent hover:text-slate-900'
+                }`}
+              >
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                <span>Permohonan Izin Sekolah</span>
+                {pendingPermCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">
+                    {pendingPermCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {userModalTab === 'verifikasi' ? (
+              <div className="p-5 sm:p-6 overflow-y-auto flex-1 bg-slate-50/40">
+                <TkaVerifikasiPendaftaranView
+                  compact
+                  onSchoolApproved={() => setRefreshTick((n) => n + 1)}
+                />
               </div>
-
-              <span className="text-[11px] text-slate-500 font-medium">
-                Persetujuan langsung berlaku otomatis ke server proktor sekolah
-              </span>
-            </div>
-
-            {/* List of Requests */}
-            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
-              {filteredPermissions.length === 0 ? (
-                <div className="p-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                  <UserCheck className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-                  <div className="font-semibold text-slate-600">Tidak ada permohonan izin dalam filter ini</div>
-                  <div className="text-slate-400 text-[11px] mt-0.5">
-                    Permohonan dispensasi atau ujian susulan dari sekolah akan muncul di sini.
+            ) : (
+              <>
+                {/* Filter Tabs */}
+                <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2 text-xs">
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setPermissionFilter('all')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                        permissionFilter === 'all'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Semua ({permissionRequests.length})
+                    </button>
+                    <button
+                      onClick={() => setPermissionFilter('pending')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                        permissionFilter === 'pending'
+                          ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Menunggu Persetujuan ({pendingPermCount})
+                    </button>
+                    <button
+                      onClick={() => setPermissionFilter('approved')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                        permissionFilter === 'approved'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Disetujui ({permissionRequests.filter((p) => p.status === 'approved').length})
+                    </button>
+                    <button
+                      onClick={() => setPermissionFilter('rejected')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                        permissionFilter === 'rejected'
+                          ? 'bg-rose-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Ditolak ({permissionRequests.filter((p) => p.status === 'rejected').length})
+                    </button>
                   </div>
+
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    Persetujuan langsung berlaku otomatis ke server proktor sekolah
+                  </span>
                 </div>
-              ) : (
-                filteredPermissions.map((perm) => (
-                  <div
-                    key={perm.id}
-                    className={`p-4 rounded-xl border transition shadow-xs space-y-3 ${
-                      perm.status === 'pending'
-                        ? 'bg-amber-50/50 border-amber-200'
-                        : perm.status === 'approved'
-                        ? 'bg-white border-emerald-200'
-                        : 'bg-white border-rose-200'
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                          {perm.id}
-                        </span>
-                        <span className="font-bold text-slate-900 text-sm">{perm.school_name}</span>
-                        <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                          NPSN: {perm.npsn}
-                        </span>
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            perm.status === 'pending'
-                              ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
-                              : perm.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : 'bg-rose-100 text-rose-800 border border-rose-300'
-                          }`}
-                        >
-                          {perm.status === 'pending'
-                            ? 'Menunggu Persetujuan'
+                {/* List of Requests */}
+                <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
+                  {filteredPermissions.length === 0 ? (
+                    <div className="p-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                      <UserCheck className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+                      <div className="font-semibold text-slate-600">Tidak ada permohonan izin dalam filter ini</div>
+                      <div className="text-slate-400 text-[11px] mt-0.5">
+                        Permohonan dispensasi atau ujian susulan dari sekolah akan muncul di sini.
+                      </div>
+                    </div>
+                  ) : (
+                    filteredPermissions.map((perm) => (
+                      <div
+                        key={perm.id}
+                        className={`p-4 rounded-xl border transition shadow-xs space-y-3 ${
+                          perm.status === 'pending'
+                            ? 'bg-amber-50/50 border-amber-200'
                             : perm.status === 'approved'
-                            ? 'Telah Disetujui'
-                            : 'Ditolak'}
-                        </span>
-                      </div>
-                    </div>
+                            ? 'bg-white border-emerald-200'
+                            : 'bg-white border-rose-200'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                              {perm.id}
+                            </span>
+                            <span className="font-bold text-slate-900 text-sm">{perm.school_name}</span>
+                            <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                              NPSN: {perm.npsn}
+                            </span>
+                          </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
-                          {perm.request_type.replace(/_/g, ' ')}
-                        </span>
-                        <span className="font-bold text-slate-800 text-xs sm:text-sm">{perm.title}</span>
-                      </div>
-                      <p className="text-slate-600 leading-relaxed text-xs">{perm.reason}</p>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                      <div className="flex items-center gap-3">
-                        <span>
-                          Pengaju: <strong className="text-slate-700">{perm.proctor_or_admin}</strong>
-                        </span>
-                        {perm.student_count && (
-                          <span>
-                            Siswa: <strong className="text-slate-700">{perm.student_count} anak</strong>
-                          </span>
-                        )}
-                        <span>
-                          Waktu: {new Date(perm.submitted_at).toLocaleDateString('id-ID')}
-                        </span>
-                      </div>
-
-                      {/* Action buttons if pending */}
-                      {perm.status === 'pending' && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            onClick={() => handleRejectPermission(perm)}
-                            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 rounded-lg font-bold transition flex items-center gap-1"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>Tolak</span>
-                          </button>
-                          <button
-                            onClick={() => handleApprovePermission(perm)}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs transition flex items-center gap-1"
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            <span>Setujui Izin</span>
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                perm.status === 'pending'
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
+                                  : perm.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-rose-100 text-rose-800 border border-rose-300'
+                              }`}
+                            >
+                              {perm.status === 'pending'
+                                ? 'Menunggu Persetujuan'
+                                : perm.status === 'approved'
+                                ? 'Telah Disetujui'
+                                : 'Ditolak'}
+                            </span>
+                          </div>
                         </div>
-                      )}
 
-                      {perm.status === 'approved' && (
-                        <div className="flex items-center gap-1 text-emerald-700 font-semibold">
-                          <CheckCircle className="w-3.5 h-3.5" />
-                          <span>Izin Aktif & Terdistribusi ke Proktor</span>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                              {perm.request_type.replace(/_/g, ' ')}
+                            </span>
+                            <span className="font-bold text-slate-800 text-xs sm:text-sm">{perm.title}</span>
+                          </div>
+                          <p className="text-slate-600 leading-relaxed text-xs">{perm.reason}</p>
                         </div>
-                      )}
 
-                      {perm.status === 'rejected' && perm.rejection_note && (
-                        <div className="text-rose-600 font-medium">
-                          Alasan: {perm.rejection_note}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                          <div className="flex items-center gap-3">
+                            <span>
+                              Pengaju: <strong className="text-slate-700">{perm.proctor_or_admin}</strong>
+                            </span>
+                            {perm.student_count && (
+                              <span>
+                                Siswa: <strong className="text-slate-700">{perm.student_count} anak</strong>
+                              </span>
+                            )}
+                            <span>
+                              Waktu: {new Date(perm.submitted_at).toLocaleDateString('id-ID')}
+                            </span>
+                          </div>
+
+                          {/* Action buttons if pending */}
+                          {perm.status === 'pending' && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                onClick={() => handleRejectPermission(perm)}
+                                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 rounded-lg font-bold transition flex items-center gap-1"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Tolak</span>
+                              </button>
+                              <button
+                                onClick={() => handleApprovePermission(perm)}
+                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs transition flex items-center gap-1"
+                              >
+                                <CheckCircle className="w-3.5 h-3.5" />
+                                <span>Setujui Izin</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {perm.status === 'approved' && (
+                            <div className="flex items-center gap-1 text-emerald-700 font-semibold">
+                              <CheckCircle className="w-3.5 h-3.5" />
+                              <span>Izin Aktif & Terdistribusi ke Proktor</span>
+                            </div>
+                          )}
+
+                          {perm.status === 'rejected' && perm.rejection_note && (
+                            <div className="text-rose-600 font-medium">
+                              Alasan: {perm.rejection_note}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
 
             {/* Modal Footer */}
             <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
               <span className="text-[11px] text-slate-500">
-                Pusat Layanan Dispensasi & Regulasi Asesmen Sekolah Dasar
+                Pusat Verifikasi Pendaftaran & Layanan Izin Satuan Pendidikan
               </span>
               <button
                 onClick={() => setShowPermissionModal(false)}
@@ -1481,7 +1512,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* MODAL 3: FORM SIMULASI PERMOHONAN IZIN BARU DARI SEKOLAH                  */}
       {/* ========================================================================= */}
       {showNewPermModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <form
             onSubmit={handleCreatePermission}
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 text-slate-800 space-y-4"
@@ -1601,7 +1632,7 @@ export const SuperAdminPortal: React.FC = () => {
 
       {/* MODAL 4: KONFIRMASI PENOLAKAN PERMOHONAN IZIN */}
       {rejectingPerm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <form
             onSubmit={handleConfirmRejectPermission}
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-slate-800 space-y-4"
