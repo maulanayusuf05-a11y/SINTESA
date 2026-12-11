@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { tenantStore, isSupabaseConfigured, supabase } from '../../../lib/supabase';
+import { tenantStore, isSupabaseReady, getSupabaseClient } from '../../../lib/supabase';
 import {
   User,
   KeyRound,
@@ -94,11 +94,12 @@ export const TkaPengaturanAkunView: React.FC = () => {
 
     setIsUpdatingPassword(true);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
+        const { data: sessionData } = await sb.auth.getSession();
         if (sessionData?.session) {
-          const { error } = await supabase.auth.updateUser({ password: newPassword });
+          const { error } = await sb.auth.updateUser({ password: newPassword });
           if (error) {
             setIsUpdatingPassword(false);
             setPasswordError(`Gagal memperbarui kata sandi di Supabase Auth: ${error.message}`);

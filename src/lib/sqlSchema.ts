@@ -1,11 +1,12 @@
 /**
  * SQL Schema DDL SINTESA / EduUjian SD
- * Dilengkapi dengan UUID, Foreign Key, Row Level Security (RLS), Migrasi Kolom Aman, dan Isolasi Multi-Tenant.
+ * Dilengkapi dengan UUID, Foreign Key, Row Level Security (RLS), Migrasi Kolom Aman,
+ * Tabel Koleksi Operasional (app_collections), Realtime Publication, dan Isolasi Multi-Tenant.
  */
 
 export const SUPABASE_SQL_SCHEMA = `-- ============================================================================
 -- SINTESA / EduUjian SD - Skema Database Multi-Tenant PostgreSQL (Supabase)
--- Jalankan seluruh skrip ini di Supabase SQL Editor (aman dijalankan ulang / idempoten)
+-- Jalankan seluruh skrip ini di Supabase SQL Editor (idempoten & aman dijalankan ulang)
 -- ============================================================================
 
 -- 0. Ekstensi UUID
@@ -14,7 +15,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- 1. TABEL: schools (Master Data Sekolah Dasar)
 CREATE TABLE IF NOT EXISTS public.schools (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    npsn VARCHAR(10) UNIQUE NOT NULL,
+    npsn VARCHAR(20) UNIQUE NOT NULL,
     name VARCHAR(255) NOT NULL,
     education_level VARCHAR(20) DEFAULT 'SD' NOT NULL,
     school_type VARCHAR(20) CHECK (school_type IN ('negeri', 'swasta')) NOT NULL,
@@ -22,8 +23,8 @@ CREATE TABLE IF NOT EXISTS public.schools (
     province VARCHAR(100) DEFAULT '-' NOT NULL,
     city_regency VARCHAR(100) DEFAULT '-' NOT NULL,
     district VARCHAR(100) DEFAULT '-' NOT NULL,
-    postal_code VARCHAR(10),
-    phone VARCHAR(30),
+    postal_code VARCHAR(15),
+    phone VARCHAR(50),
     email VARCHAR(150) NOT NULL,
     principal_name VARCHAR(200) NOT NULL,
     principal_nip VARCHAR(50),
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS public.schools (
 );
 
 -- Migrasi aman jika tabel schools sudah pernah dibuat sebelumnya
+ALTER TABLE public.schools ALTER COLUMN npsn TYPE VARCHAR(20);
+ALTER TABLE public.schools ALTER COLUMN phone TYPE VARCHAR(50);
 ALTER TABLE public.schools ADD COLUMN IF NOT EXISTS principal_nip VARCHAR(50);
 ALTER TABLE public.schools ADD COLUMN IF NOT EXISTS academic_year VARCHAR(30) DEFAULT '2025/2026';
 ALTER TABLE public.schools ADD COLUMN IF NOT EXISTS logo_url TEXT;
@@ -48,7 +51,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     school_id UUID REFERENCES public.schools(id) ON DELETE CASCADE,
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(150) NOT NULL,
-    phone VARCHAR(30),
+    phone VARCHAR(50),
     avatar_url TEXT,
     role VARCHAR(30) DEFAULT 'student' CHECK (role IN ('super_admin', 'school_admin', 'proctor', 'student')) NOT NULL,
     password VARCHAR(255) DEFAULT 'password123',
@@ -58,6 +61,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 -- Migrasi aman jika profiles sebelumnya memakai FK ketat ke auth.users
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_id_fkey;
+ALTER TABLE public.profiles ALTER COLUMN phone TYPE VARCHAR(50);
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS role VARCHAR(30) DEFAULT 'student';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password VARCHAR(255) DEFAULT 'password123';
 
@@ -128,12 +132,13 @@ CREATE TABLE IF NOT EXISTS public.proctors (
     user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     nip VARCHAR(30),
     full_name VARCHAR(255) NOT NULL,
-    phone VARCHAR(30),
+    phone VARCHAR(50),
     is_active BOOLEAN DEFAULT TRUE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
 ALTER TABLE public.proctors ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE public.proctors ALTER COLUMN phone TYPE VARCHAR(50);
 
 -- 9. TABEL: subjects (Mata Pelajaran SD)
 CREATE TABLE IF NOT EXISTS public.subjects (
@@ -266,12 +271,16 @@ CREATE TABLE IF NOT EXISTS public.exam_sessions (
     remaining_seconds INT NOT NULL,
     ip_address VARCHAR(50),
     browser_info TEXT,
+    finished_by_admin BOOLEAN DEFAULT FALSE NOT NULL,
+    sub_test_name VARCHAR(255),
     answered_count INT DEFAULT 0,
     total_questions INT DEFAULT 0,
     score NUMERIC(5,2),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS finished_by_admin BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS sub_test_name VARCHAR(255);
 ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS answered_count INT DEFAULT 0;
 ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS total_questions INT DEFAULT 0;
 ALTER TABLE public.exam_sessions ADD COLUMN IF NOT EXISTS score NUMERIC(5,2);
@@ -307,6 +316,8 @@ CREATE TABLE IF NOT EXISTS public.exam_results (
     graded_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_results_session_id ON public.exam_results(session_id);
+
 -- 21. TABEL: audit_logs (Audit Trail Keamanan Multi-Tenant)
 CREATE TABLE IF NOT EXISTS public.audit_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -322,6 +333,15 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+-- 22. TABEL: app_collections (Penyimpanan Online Pengaturan, Jadwal, Ruang, Proktor, Tiket, Berita Acara, dll.)
+CREATE TABLE IF NOT EXISTS public.app_collections (
+    collection_key VARCHAR(200) PRIMARY KEY,
+    school_id UUID REFERENCES public.schools(id) ON DELETE CASCADE,
+    scope VARCHAR(30) DEFAULT 'global' NOT NULL,
+    data JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
 -- ============================================================================
 -- INDEKS PERFORMA MULTI-TENANT (school_id & query search)
 -- ============================================================================
@@ -334,14 +354,52 @@ CREATE INDEX IF NOT EXISTS idx_students_school_id ON public.students(school_id);
 CREATE INDEX IF NOT EXISTS idx_students_class_id ON public.students(class_id);
 CREATE INDEX IF NOT EXISTS idx_proctors_school_id ON public.proctors(school_id);
 CREATE INDEX IF NOT EXISTS idx_subjects_school_id ON public.subjects(school_id);
+CREATE INDEX IF NOT EXISTS idx_question_banks_school_id ON public.question_banks(school_id);
 CREATE INDEX IF NOT EXISTS idx_questions_bank_id ON public.questions(bank_id);
+CREATE INDEX IF NOT EXISTS idx_question_options_question_id ON public.question_options(question_id);
 CREATE INDEX IF NOT EXISTS idx_exams_school_id ON public.exams(school_id);
+CREATE INDEX IF NOT EXISTS idx_exam_tokens_school_id ON public.exam_tokens(school_id);
+CREATE INDEX IF NOT EXISTS idx_exam_sessions_school_id ON public.exam_sessions(school_id);
 CREATE INDEX IF NOT EXISTS idx_exam_sessions_student_id ON public.exam_sessions(student_id);
 CREATE INDEX IF NOT EXISTS idx_student_answers_session_id ON public.student_answers(session_id);
+CREATE INDEX IF NOT EXISTS idx_exam_results_school_id ON public.exam_results(school_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_school_id ON public.audit_logs(school_id);
+CREATE INDEX IF NOT EXISTS idx_app_collections_school_id ON public.app_collections(school_id);
+CREATE INDEX IF NOT EXISTS idx_app_collections_scope ON public.app_collections(scope);
 
 -- ============================================================================
--- ROW LEVEL SECURITY (RLS) POLICIES - SINKRONISASI FRONTEND CLOUDFLARE + SUPABASE
+-- FUNGSI & TRIGGER OTOMATIS updated_at
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.set_updated_at_timestamp()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_schools_updated_at ON public.schools;
+CREATE TRIGGER trg_schools_updated_at
+    BEFORE UPDATE ON public.schools
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
+CREATE TRIGGER trg_profiles_updated_at
+    BEFORE UPDATE ON public.profiles
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+DROP TRIGGER IF EXISTS trg_question_banks_updated_at ON public.question_banks;
+CREATE TRIGGER trg_question_banks_updated_at
+    BEFORE UPDATE ON public.question_banks
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+DROP TRIGGER IF EXISTS trg_app_collections_updated_at ON public.app_collections;
+CREATE TRIGGER trg_app_collections_updated_at
+    BEFORE UPDATE ON public.app_collections
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================================================
+-- ROW LEVEL SECURITY (RLS) POLICIES - CLOUDFLARE WORKERS + SUPABASE ONLINE
 -- ============================================================================
 ALTER TABLE public.schools ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -364,8 +422,8 @@ ALTER TABLE public.exam_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_answers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exam_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_collections ENABLE ROW LEVEL SECURITY;
 
--- Kebijakan akses sinkronisasi aplikasi (dapat diperketat sesuai Auth JWT produksi)
 DROP POLICY IF EXISTS app_schools_all ON public.schools;
 CREATE POLICY app_schools_all ON public.schools FOR ALL USING (true) WITH CHECK (true);
 
@@ -428,6 +486,48 @@ CREATE POLICY app_exam_results_all ON public.exam_results FOR ALL USING (true) W
 
 DROP POLICY IF EXISTS app_audit_logs_all ON public.audit_logs;
 CREATE POLICY app_audit_logs_all ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS app_collections_all ON public.app_collections;
+CREATE POLICY app_collections_all ON public.app_collections FOR ALL USING (true) WITH CHECK (true);
+
+-- ============================================================================
+-- AKTIFKAN SUPABASE REALTIME UNTUK SINKRONISASI LANGSUNG ANTAR PERANGKAT
+-- ============================================================================
+DO $$
+DECLARE
+    tbl TEXT;
+    realtime_tables TEXT[] := ARRAY[
+        'schools',
+        'profiles',
+        'classes',
+        'students',
+        'proctors',
+        'subjects',
+        'question_banks',
+        'questions',
+        'question_options',
+        'exams',
+        'exam_tokens',
+        'exam_sessions',
+        'student_answers',
+        'exam_results',
+        'app_collections'
+    ];
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+        FOREACH tbl IN ARRAY realtime_tables LOOP
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_publication_tables
+                WHERE pubname = 'supabase_realtime'
+                  AND schemaname = 'public'
+                  AND tablename = tbl
+            ) THEN
+                EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+            END IF;
+        END LOOP;
+    END IF;
+END $$;
 
 -- ============================================================================
 -- DATA AWAL PRODUKSI: 1 AKUN SUPER ADMIN PUSAT

@@ -4,7 +4,7 @@
  * dengan isolasi multi-tenant data per school_id.
  */
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import {
   School,
   Profile,
@@ -21,154 +21,59 @@ import {
   ExamToken,
   ExamSession,
   StudentAnswer,
+  ExamResult,
   AuditLog,
   SchoolStatus,
 } from '../types/database';
-import { pushKeyToServer, syncStoreWithServer } from './serverSync';
+import {
+  getSupabaseConfig,
+  saveCustomSupabaseConfig,
+  getSupabaseClient,
+  isSupabaseReady,
+  getActiveSupabaseUrl,
+  ensureSupabaseConfigured as ensureClientConfigured,
+  isUuid,
+  generateUuid,
+  toDbUuid,
+  fromDbUuid,
+} from './supabaseClient';
+import {
+  pushKeyToServer,
+  syncStoreWithServer,
+  hydrateAppCollectionsFromRows,
+  deleteSchoolCollectionsFromSupabase,
+  flushServerSync,
+  pushBatchToServer,
+} from './serverSync';
 
-// ============================================================================
-// 1. KONFIGURASI KREDENSIAL SUPABASE (ENV VITE_* / CLOUDFLARE / LOCAL OVERRIDE)
-// ============================================================================
-export const getSupabaseConfig = () => {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL || '';
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-
-  const customConfig = localStorage.getItem('edujian_supabase_custom_config');
-  if (customConfig) {
-    try {
-      const parsed = JSON.parse(customConfig);
-      if (parsed.url && parsed.anonKey) {
-        return { url: parsed.url, anonKey: parsed.anonKey, isCustom: true };
-      }
-    } catch {
-      // ignore json parse error
-    }
-  }
-
-  return { url: envUrl, anonKey: envKey, isCustom: false };
+export {
+  getSupabaseConfig,
+  saveCustomSupabaseConfig,
+  getSupabaseClient,
+  isSupabaseReady,
+  getActiveSupabaseUrl,
+  isUuid,
+  generateUuid,
+  toDbUuid,
+  fromDbUuid,
 };
 
-export const saveCustomSupabaseConfig = (url: string, anonKey: string) => {
-  if (!url || !anonKey) {
-    localStorage.removeItem('edujian_supabase_custom_config');
-  } else {
-    localStorage.setItem(
-      'edujian_supabase_custom_config',
-      JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() })
-    );
-  }
-};
+// ============================================================================
+// 1. LIVE BINDINGS SUPABASE CLIENT (Terhubung ke supabaseClient.ts)
+// ============================================================================
+export let supabase: SupabaseClient | null = getSupabaseClient();
+export let isSupabaseConfigured = isSupabaseReady();
 
-// 2. Inisialisasi Supabase Client jika kredensial valid
-let supabaseInstance: SupabaseClient | null = null;
-const config = getSupabaseConfig();
-
-if (config.url && config.anonKey && config.url.startsWith('https://')) {
-  try {
-    supabaseInstance = createClient(config.url, config.anonKey);
-  } catch (err) {
-    console.warn('Gagal inisialisasi Supabase SDK:', err);
-  }
+function refreshSupabaseBindings() {
+  supabase = getSupabaseClient();
+  isSupabaseConfigured = isSupabaseReady();
 }
-
-export let supabase = supabaseInstance;
-export let isSupabaseConfigured = Boolean(
-  config.url && config.anonKey && config.url.startsWith('https://')
-);
-
-let runtimeConfigChecked = false;
-let runtimeConfigPromise: Promise<boolean> | null = null;
 
 export async function ensureSupabaseConfigured(): Promise<boolean> {
-  if (isSupabaseConfigured && supabase) return true;
-  if (runtimeConfigChecked) return isSupabaseConfigured;
-  if (runtimeConfigPromise) return runtimeConfigPromise;
-
-  runtimeConfigPromise = (async () => {
-    try {
-      if (typeof window === 'undefined') return false;
-      const resp = await fetch('/api/config', {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!resp.ok || !contentType.includes('application/json')) {
-        return false;
-      }
-      const data = await resp.json();
-      const url = typeof data?.supabaseUrl === 'string' ? data.supabaseUrl.trim() : '';
-      const anonKey = typeof data?.supabaseAnonKey === 'string' ? data.supabaseAnonKey.trim() : '';
-      if (url.startsWith('https://') && anonKey) {
-        supabaseInstance = createClient(url, anonKey);
-        supabase = supabaseInstance;
-        isSupabaseConfigured = true;
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    } finally {
-      runtimeConfigChecked = true;
-      runtimeConfigPromise = null;
-    }
-  })();
-
-  return runtimeConfigPromise;
+  const ready = await ensureClientConfigured();
+  refreshSupabaseBindings();
+  return ready;
 }
-
-// ============================================================================
-// UUID HELPERS (Kompatibilitas Penuh PostgreSQL UUID <-> Seed Legacy IDs)
-// ============================================================================
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export const isUuid = (value?: string | null): value is string => {
-  return Boolean(value && UUID_REGEX.test(value));
-};
-
-export const generateUuid = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-};
-
-const SEED_ID_TO_UUID: Record<string, string> = {};
-
-const UUID_TO_SEED_ID: Record<string, string> = {};
-
-const hashToDeterministicUuid = (input: string): string => {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  let h3 = 0x9e3779b9;
-  let h4 = 0x85ebca6b;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761) >>> 0;
-    h2 = Math.imul(h2 ^ ch, 1597334677) >>> 0;
-    h3 = Math.imul(h3 ^ ch, 2246822519) >>> 0;
-    h4 = Math.imul(h4 ^ ch, 3266489917) >>> 0;
-  }
-  const hex1 = h1.toString(16).padStart(8, '0');
-  const hex2 = h2.toString(16).padStart(8, '0');
-  const hex3 = h3.toString(16).padStart(8, '0');
-  const hex4 = h4.toString(16).padStart(8, '0');
-  return `${hex1}-${hex2.slice(0, 4)}-4${hex2.slice(5, 8)}-8${hex3.slice(1, 4)}-${hex3.slice(4, 8)}${hex4}`;
-};
-
-export const toDbUuid = (id: string): string => {
-  if (isUuid(id)) return id;
-  if (SEED_ID_TO_UUID[id]) return SEED_ID_TO_UUID[id];
-  return hashToDeterministicUuid(id);
-};
-
-export const fromDbUuid = (uuid: string): string => {
-  return UUID_TO_SEED_ID[uuid] || uuid;
-};
 
 // ============================================================================
 // KONFIGURASI BOOTSTRAP PRODUKSI (Hanya 1 Akun Super Admin Awal)
@@ -212,10 +117,12 @@ const INITIAL_SESSIONS: ExamSession[] = [];
 
 const INITIAL_ANSWERS: StudentAnswer[] = [];
 
+const INITIAL_RESULTS: ExamResult[] = [];
+
 const INITIAL_LOGS: AuditLog[] = [];
 
 // ============================================================================
-// MULTI-TENANT STORE (Sync Otomatis dengan Supabase + Fallback Cache Lokal)
+// MULTI-TENANT STORE (Supabase PostgreSQL Online + Cache Browser Lokal)
 // ============================================================================
 class MultiTenantStore {
   private get<T>(key: string, defaultValue: T): T {
@@ -224,6 +131,15 @@ class MultiTenantStore {
       return data ? JSON.parse(data) : defaultValue;
     } catch {
       return defaultValue;
+    }
+  }
+
+  private setLocalCacheOnly<T>(key: string, value: T): void {
+    try {
+      const fullKey = `edujian_${key}`;
+      localStorage.setItem(fullKey, JSON.stringify(value));
+    } catch (e) {
+      console.error('Storage full or error', e);
     }
   }
 
@@ -290,6 +206,10 @@ class MultiTenantStore {
   }
 
   private toDbStudent(s: Student) {
+    const validBirthDate =
+      typeof s.birth_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.birth_date.trim())
+        ? s.birth_date.trim()
+        : null;
     return {
       id: toDbUuid(s.id),
       school_id: toDbUuid(s.school_id),
@@ -300,7 +220,7 @@ class MultiTenantStore {
       gender: s.gender,
       class_id: s.class_id ? toDbUuid(s.class_id) : null,
       class_name: s.class_name || null,
-      birth_date: s.birth_date || null,
+      birth_date: validBirthDate,
       is_active: s.is_active !== false,
       created_at: s.created_at || new Date().toISOString(),
     };
@@ -336,7 +256,8 @@ class MultiTenantStore {
     label: string,
     taskOrPromise: PromiseLike<{ error: any }> | (() => PromiseLike<{ error: any }>)
   ) {
-    if (!isSupabaseConfigured || !supabase) return;
+    refreshSupabaseBindings();
+    if (!isSupabaseReady() || !getSupabaseClient()) return;
     this.supabaseWriteChain = this.supabaseWriteChain
       .then(async () => {
         const res = typeof taskOrPromise === 'function' ? await taskOrPromise() : await taskOrPromise;
@@ -353,19 +274,17 @@ class MultiTenantStore {
     await this.supabaseWriteChain;
   }
 
-  // Tarik seluruh data multi-tenant dari server sinkronisasi & Supabase ke cache lokal
+  // Tarik seluruh data multi-tenant (14 tabel relasional + app_collections) dari Supabase ke cache lokal
   async syncFromSupabase(): Promise<{ ok: boolean; error?: string }> {
     await ensureSupabaseConfigured();
+    const client = getSupabaseClient();
 
-    if (isSupabaseConfigured && supabase) {
-      await this.flushSupabaseWrites();
+    if (!isSupabaseReady() || !client) {
+      return syncStoreWithServer();
     }
 
-    const serverRes = await syncStoreWithServer();
-
-    if (!isSupabaseConfigured || !supabase) {
-      return serverRes;
-    }
+    await this.flushSupabaseWrites();
+    await flushServerSync();
 
     try {
       const [
@@ -383,21 +302,23 @@ class MultiTenantStore {
         sessionsRes,
         answersRes,
         logsRes,
+        collectionsRes,
       ] = await Promise.all([
-        supabase.from('schools').select('*').order('created_at', { ascending: true }),
-        supabase.from('profiles').select('*').order('created_at', { ascending: true }),
-        supabase.from('classes').select('*').order('grade_level', { ascending: true }),
-        supabase.from('students').select('*').order('created_at', { ascending: true }),
-        supabase.from('proctors').select('*').order('created_at', { ascending: true }),
-        supabase.from('subjects').select('*').order('created_at', { ascending: true }),
-        supabase.from('question_banks').select('*').order('created_at', { ascending: true }),
-        supabase.from('questions').select('*').order('question_number', { ascending: true }),
-        supabase.from('question_options').select('*').order('option_key', { ascending: true }),
-        supabase.from('exams').select('*').order('created_at', { ascending: true }),
-        supabase.from('exam_tokens').select('*').order('created_at', { ascending: true }),
-        supabase.from('exam_sessions').select('*').order('created_at', { ascending: true }),
-        supabase.from('student_answers').select('*').order('updated_at', { ascending: true }),
-        supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
+        client.from('schools').select('*').order('created_at', { ascending: true }).limit(2000),
+        client.from('profiles').select('*').order('created_at', { ascending: true }).limit(10000),
+        client.from('classes').select('*').order('grade_level', { ascending: true }).limit(5000),
+        client.from('students').select('*').order('created_at', { ascending: true }).limit(10000),
+        client.from('proctors').select('*').order('created_at', { ascending: true }).limit(5000),
+        client.from('subjects').select('*').order('created_at', { ascending: true }).limit(5000),
+        client.from('question_banks').select('*').order('created_at', { ascending: true }).limit(5000),
+        client.from('questions').select('*').order('question_number', { ascending: true }).limit(10000),
+        client.from('question_options').select('*').order('option_key', { ascending: true }).limit(20000),
+        client.from('exams').select('*').order('created_at', { ascending: true }).limit(5000),
+        client.from('exam_tokens').select('*').order('created_at', { ascending: true }).limit(5000),
+        client.from('exam_sessions').select('*').order('created_at', { ascending: true }).limit(10000),
+        client.from('student_answers').select('*').order('updated_at', { ascending: true }).limit(20000),
+        client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200),
+        client.from('app_collections').select('collection_key, data').order('updated_at', { ascending: true }).limit(5000),
       ]);
 
       if (schoolsRes.error) {
@@ -429,7 +350,7 @@ class MultiTenantStore {
           created_at: r.created_at,
           updated_at: r.updated_at,
         }));
-        this.set('schools', mappedSchools);
+        this.setLocalCacheOnly('schools', mappedSchools);
       }
 
       if (!profilesRes.error && Array.isArray(profilesRes.data)) {
@@ -454,7 +375,7 @@ class MultiTenantStore {
           ).find((p) => p.role === 'super_admin');
           mappedProfiles.unshift(localSuperAdmin || INITIAL_PROFILES[0]);
         }
-        this.set('profiles', mappedProfiles);
+        this.setLocalCacheOnly('profiles', mappedProfiles);
       }
 
       let syncedClasses = this.get<ClassRoom[]>('classes', INITIAL_CLASSES);
@@ -468,7 +389,7 @@ class MultiTenantStore {
           academic_year_id: r.academic_year_id ? fromDbUuid(r.academic_year_id) : 'ay-2025-2026',
           created_at: r.created_at,
         }));
-        this.set('classes', syncedClasses);
+        this.setLocalCacheOnly('classes', syncedClasses);
       }
 
       let syncedStudents = this.get<Student[]>('students', INITIAL_STUDENTS);
@@ -491,7 +412,7 @@ class MultiTenantStore {
             created_at: r.created_at,
           };
         });
-        this.set('students', syncedStudents);
+        this.setLocalCacheOnly('students', syncedStudents);
       }
 
       if (!proctorsRes.error && Array.isArray(proctorsRes.data)) {
@@ -505,7 +426,7 @@ class MultiTenantStore {
           is_active: r.is_active !== false,
           created_at: r.created_at,
         }));
-        this.set('proctors', mappedProctors);
+        this.setLocalCacheOnly('proctors', mappedProctors);
       }
 
       let syncedSubjects = this.get<Subject[]>('subjects', INITIAL_SUBJECTS);
@@ -518,7 +439,7 @@ class MultiTenantStore {
           grade_level: r.grade_level ?? 6,
           created_at: r.created_at,
         }));
-        this.set('subjects', syncedSubjects);
+        this.setLocalCacheOnly('subjects', syncedSubjects);
       }
 
       if (!banksRes.error && Array.isArray(banksRes.data)) {
@@ -535,7 +456,7 @@ class MultiTenantStore {
           created_at: r.created_at,
           updated_at: r.updated_at,
         }));
-        this.set('question_banks', mappedBanks);
+        this.setLocalCacheOnly('question_banks', mappedBanks);
       }
 
       if (!questionsRes.error && Array.isArray(questionsRes.data)) {
@@ -574,7 +495,7 @@ class MultiTenantStore {
             created_at: r.created_at,
           };
         });
-        this.set('questions', mappedQuestions);
+        this.setLocalCacheOnly('questions', mappedQuestions);
       }
 
       let syncedExams = this.get<Exam[]>('exams', INITIAL_EXAMS);
@@ -595,7 +516,7 @@ class MultiTenantStore {
           created_by: r.created_by ? fromDbUuid(r.created_by) : '',
           created_at: r.created_at,
         }));
-        this.set('exams', syncedExams);
+        this.setLocalCacheOnly('exams', syncedExams);
       }
 
       if (!tokensRes.error && Array.isArray(tokensRes.data)) {
@@ -608,7 +529,7 @@ class MultiTenantStore {
           created_by: r.created_by ? fromDbUuid(r.created_by) : '',
           is_active: r.is_active !== false,
         }));
-        this.set('tokens', mappedTokens);
+        this.setLocalCacheOnly('tokens', mappedTokens);
       }
 
       if (!sessionsRes.error && Array.isArray(sessionsRes.data)) {
@@ -629,13 +550,15 @@ class MultiTenantStore {
             remaining_seconds: r.remaining_seconds,
             ip_address: r.ip_address || undefined,
             browser_info: r.browser_info || undefined,
+            finished_by_admin: Boolean(r.finished_by_admin),
+            sub_test_name: r.sub_test_name || undefined,
             answered_count: typeof r.answered_count === 'number' ? r.answered_count : undefined,
             total_questions: typeof r.total_questions === 'number' ? r.total_questions : undefined,
             score: typeof r.score === 'number' ? Number(r.score) : undefined,
             created_at: r.created_at,
           };
         });
-        this.set('sessions', mappedSessions);
+        this.setLocalCacheOnly('sessions', mappedSessions);
       }
 
       if (!answersRes.error && Array.isArray(answersRes.data)) {
@@ -649,7 +572,7 @@ class MultiTenantStore {
           is_flagged: Boolean(r.is_flagged),
           updated_at: r.updated_at,
         }));
-        this.set('student_answers', mappedAnswers);
+        this.setLocalCacheOnly('student_answers', mappedAnswers);
       }
 
       if (!logsRes.error && Array.isArray(logsRes.data)) {
@@ -666,7 +589,13 @@ class MultiTenantStore {
           ip_address: r.ip_address || undefined,
           created_at: r.created_at,
         }));
-        this.set('audit_logs', mappedLogs);
+        this.setLocalCacheOnly('audit_logs', mappedLogs);
+      }
+
+      if (!collectionsRes.error && Array.isArray(collectionsRes.data)) {
+        hydrateAppCollectionsFromRows(collectionsRes.data as Array<{ collection_key: string; data: unknown }>);
+      } else if (collectionsRes.error) {
+        console.warn('[Supabase app_collections]', collectionsRes.error.message);
       }
 
       return { ok: true };
@@ -683,25 +612,27 @@ class MultiTenantStore {
     classes: ClassRoom[];
     subjects: Subject[];
   }): Promise<{ ok: boolean; error?: string }> {
-    if (!isSupabaseConfigured || !supabase) {
+    await ensureSupabaseConfigured();
+    const client = getSupabaseClient();
+    if (!isSupabaseReady() || !client) {
       return { ok: true };
     }
 
-    const { error: schoolErr } = await supabase
+    const { error: schoolErr } = await client
       .from('schools')
       .upsert(this.toDbSchool(params.school), { onConflict: 'id' });
     if (schoolErr) {
       return { ok: false, error: `Gagal menyimpan sekolah ke Supabase: ${schoolErr.message}` };
     }
 
-    const { error: profErr } = await supabase
+    const { error: profErr } = await client
       .from('profiles')
       .upsert(this.toDbProfile(params.profile), { onConflict: 'id' });
     if (profErr) {
       return { ok: false, error: `Gagal menyimpan akun admin ke Supabase: ${profErr.message}` };
     }
 
-    await supabase.from('user_roles').upsert(
+    await client.from('user_roles').upsert(
       {
         id: generateUuid(),
         user_id: toDbUuid(params.profile.id),
@@ -712,13 +643,13 @@ class MultiTenantStore {
     );
 
     if (params.classes.length > 0) {
-      await supabase
+      await client
         .from('classes')
         .upsert(params.classes.map((c) => this.toDbClass(c)), { onConflict: 'id' });
     }
 
     if (params.subjects.length > 0) {
-      await supabase
+      await client
         .from('subjects')
         .upsert(params.subjects.map((sub) => this.toDbSubject(sub)), { onConflict: 'id' });
     }
@@ -751,10 +682,11 @@ class MultiTenantStore {
     }
     this.set('schools', schools);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'saveSchool',
-        supabase.from('schools').upsert(this.toDbSchool(updatedSchool), { onConflict: 'id' })
+        sb.from('schools').upsert(this.toDbSchool(updatedSchool), { onConflict: 'id' })
       );
     }
   }
@@ -767,10 +699,11 @@ class MultiTenantStore {
       schools[idx] = { ...schools[idx], status, updated_at: updatedAt };
       this.set('schools', schools);
 
-      if (isSupabaseConfigured && supabase) {
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
         this.runBg(
           'updateSchoolStatus',
-          supabase
+          sb
             .from('schools')
             .update({ status, updated_at: updatedAt })
             .eq('id', toDbUuid(schoolId))
@@ -883,11 +816,13 @@ class MultiTenantStore {
       );
     }
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteSchool',
-        supabase.from('schools').delete().eq('id', toDbUuid(schoolId))
+        sb.from('schools').delete().eq('id', toDbUuid(schoolId))
       );
+      void deleteSchoolCollectionsFromSupabase(schoolId);
     }
 
     this.addAuditLog({
@@ -935,14 +870,14 @@ class MultiTenantStore {
     }
     this.set('profiles', list);
 
-    if (isSupabaseConfigured && supabase) {
-      const client = supabase;
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg('saveProfile', async () => {
-        const res = await client
+        const res = await sb
           .from('profiles')
           .upsert(this.toDbProfile(savedProfile), { onConflict: 'id' });
         if (!res.error) {
-          await client.from('user_roles').upsert(
+          await sb.from('user_roles').upsert(
             {
               id: generateUuid(),
               user_id: toDbUuid(savedProfile.id),
@@ -962,10 +897,11 @@ class MultiTenantStore {
     const filtered = list.filter((p) => p.id !== profileId);
     this.set('profiles', filtered);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteProfile',
-        supabase.from('profiles').delete().eq('id', toDbUuid(profileId))
+        sb.from('profiles').delete().eq('id', toDbUuid(profileId))
       );
     }
   }
@@ -982,10 +918,11 @@ class MultiTenantStore {
     list.push(classroom);
     this.set('classes', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'addClass',
-        supabase.from('classes').upsert(this.toDbClass(classroom), { onConflict: 'id' })
+        sb.from('classes').upsert(this.toDbClass(classroom), { onConflict: 'id' })
       );
     }
   }
@@ -998,10 +935,11 @@ class MultiTenantStore {
       list[idx] = updated;
       this.set('classes', list);
 
-      if (isSupabaseConfigured && supabase) {
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
         this.runBg(
           'updateClass',
-          supabase.from('classes').upsert(this.toDbClass(updated), { onConflict: 'id' })
+          sb.from('classes').upsert(this.toDbClass(updated), { onConflict: 'id' })
         );
       }
     }
@@ -1056,8 +994,9 @@ class MultiTenantStore {
       }
     }
 
-    if (isSupabaseConfigured && supabase) {
-      const client = supabase;
+    const sbClient = getSupabaseClient();
+    if (isSupabaseReady() && sbClient) {
+      const client = sbClient;
       const dbClassId = toDbUuid(classId);
       const dbStudentIds = studentsInClass.map((s) => toDbUuid(s.id));
       const dbProfileIds = profileIdsToDelete.map((id) => toDbUuid(id));
@@ -1133,8 +1072,9 @@ class MultiTenantStore {
         );
       }
 
-      if (isSupabaseConfigured && supabase) {
-        const client = supabase;
+      const sbClient = getSupabaseClient();
+      if (isSupabaseReady() && sbClient) {
+        const client = sbClient;
         const dbSchoolId = toDbUuid(schoolId);
         const dbStudentIds = studentsInSchoolClasses.map((s) => toDbUuid(s.id));
         const dbProfileIds = profileIdsToDelete.map((id) => toDbUuid(id));
@@ -1151,13 +1091,15 @@ class MultiTenantStore {
           })()
         );
       }
-    } else if (isSupabaseConfigured && supabase && schoolClasses.length > 0) {
-      const client = supabase;
-      const dbSchoolId = toDbUuid(schoolId);
-      this.runBg(
-        'deleteAllClasses',
-        client.from('classes').delete().eq('school_id', dbSchoolId)
-      );
+    } else {
+      const sbClient = getSupabaseClient();
+      if (isSupabaseReady() && sbClient && schoolClasses.length > 0) {
+        const dbSchoolId = toDbUuid(schoolId);
+        this.runBg(
+          'deleteAllClasses',
+          sbClient.from('classes').delete().eq('school_id', dbSchoolId)
+        );
+      }
     }
 
     return {
@@ -1178,10 +1120,11 @@ class MultiTenantStore {
     list.push(student);
     this.set('students', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'addStudent',
-        supabase.from('students').upsert(this.toDbStudent(student), { onConflict: 'id' })
+        sb.from('students').upsert(this.toDbStudent(student), { onConflict: 'id' })
       );
     }
   }
@@ -1194,10 +1137,11 @@ class MultiTenantStore {
       list[idx] = updated;
       this.set('students', list);
 
-      if (isSupabaseConfigured && supabase) {
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
         this.runBg(
           'updateStudent',
-          supabase.from('students').upsert(this.toDbStudent(updated), { onConflict: 'id' })
+          sb.from('students').upsert(this.toDbStudent(updated), { onConflict: 'id' })
         );
       }
     }
@@ -1224,10 +1168,11 @@ class MultiTenantStore {
       linked.forEach((p) => this.deleteProfile(p.id));
     }
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteStudent',
-        supabase.from('students').delete().eq('id', toDbUuid(studentId))
+        sb.from('students').delete().eq('id', toDbUuid(studentId))
       );
     }
   }
@@ -1244,10 +1189,11 @@ class MultiTenantStore {
     list.push(proctor);
     this.set('proctors', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'addProctor',
-        supabase.from('proctors').upsert(this.toDbProctor(proctor), { onConflict: 'id' })
+        sb.from('proctors').upsert(this.toDbProctor(proctor), { onConflict: 'id' })
       );
     }
   }
@@ -1260,10 +1206,11 @@ class MultiTenantStore {
       list[idx] = updated;
       this.set('proctors', list);
 
-      if (isSupabaseConfigured && supabase) {
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
         this.runBg(
           'updateProctor',
-          supabase.from('proctors').upsert(this.toDbProctor(updated), { onConflict: 'id' })
+          sb.from('proctors').upsert(this.toDbProctor(updated), { onConflict: 'id' })
         );
       }
     }
@@ -1279,10 +1226,11 @@ class MultiTenantStore {
       this.deleteProfile(target.user_id);
     }
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteProctor',
-        supabase.from('proctors').delete().eq('id', toDbUuid(proctorId))
+        sb.from('proctors').delete().eq('id', toDbUuid(proctorId))
       );
     }
   }
@@ -1299,10 +1247,11 @@ class MultiTenantStore {
     list.push(subject);
     this.set('subjects', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'addSubject',
-        supabase.from('subjects').upsert(this.toDbSubject(subject), { onConflict: 'id' })
+        sb.from('subjects').upsert(this.toDbSubject(subject), { onConflict: 'id' })
       );
     }
   }
@@ -1329,10 +1278,11 @@ class MultiTenantStore {
     }
     this.set('question_banks', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'saveQuestionBank',
-        supabase.from('question_banks').upsert(
+        sb.from('question_banks').upsert(
           {
             id: toDbUuid(saved.id),
             school_id: toDbUuid(saved.school_id),
@@ -1358,10 +1308,11 @@ class MultiTenantStore {
     const allQuestions = this.get<Question[]>('questions', INITIAL_QUESTIONS);
     this.set('questions', allQuestions.filter((q) => q.bank_id !== bankId));
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteQuestionBank',
-        supabase.from('question_banks').delete().eq('id', toDbUuid(bankId))
+        sb.from('question_banks').delete().eq('id', toDbUuid(bankId))
       );
     }
   }
@@ -1375,10 +1326,11 @@ class MultiTenantStore {
       const updated = { ...banks[idx], total_questions: count, updated_at: new Date().toISOString() };
       banks[idx] = updated;
       this.set('question_banks', banks);
-      if (isSupabaseConfigured && supabase) {
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
         this.runBg(
           'updateBankCount',
-          supabase
+          sb
             .from('question_banks')
             .update({ total_questions: count, updated_at: updated.updated_at })
             .eq('id', toDbUuid(bankId))
@@ -1414,8 +1366,9 @@ class MultiTenantStore {
     this.set('questions', list);
     this.syncBankQuestionCount(saved.bank_id);
 
-    if (isSupabaseConfigured && supabase) {
-      const client = supabase;
+    const sbSaveQ = getSupabaseClient();
+    if (isSupabaseReady() && sbSaveQ) {
+      const client = sbSaveQ;
       const dbQuestionId = toDbUuid(saved.id);
       const metadata = {
         category_labels: saved.category_labels || null,
@@ -1474,8 +1427,9 @@ class MultiTenantStore {
     this.set('questions', merged);
     this.syncBankQuestionCount(bankId);
 
-    if (isSupabaseConfigured && supabase && newQuestions.length > 0) {
-      const client = supabase;
+    const sbBatchQ = getSupabaseClient();
+    if (isSupabaseReady() && sbBatchQ && newQuestions.length > 0) {
+      const client = sbBatchQ;
       this.runBg(
         'saveQuestionsBatch',
         (async () => {
@@ -1527,23 +1481,37 @@ class MultiTenantStore {
     const target = list.find((q) => q.id === questionId);
     const filtered = list.filter((q) => q.id !== questionId);
 
+    let renumberedSameBank: Question[] = [];
     if (target) {
       // Rapikan penomoran soal dalam bank yang sama
       let num = 1;
       const renumbered = filtered.map((q) =>
         q.bank_id === target.bank_id ? { ...q, question_number: num++ } : q
       );
+      renumberedSameBank = renumbered.filter((q) => q.bank_id === target.bank_id);
       this.set('questions', renumbered);
       this.syncBankQuestionCount(target.bank_id);
     } else {
       this.set('questions', filtered);
     }
 
-    if (isSupabaseConfigured && supabase) {
-      this.runBg(
-        'deleteQuestion',
-        supabase.from('questions').delete().eq('id', toDbUuid(questionId))
-      );
+    const sbDelQ = getSupabaseClient();
+    if (isSupabaseReady() && sbDelQ) {
+      const client = sbDelQ;
+      this.runBg('deleteQuestion', async () => {
+        const delRes = await client.from('questions').delete().eq('id', toDbUuid(questionId));
+        if (!delRes.error && renumberedSameBank.length > 0) {
+          await Promise.all(
+            renumberedSameBank.map((q) =>
+              client
+                .from('questions')
+                .update({ question_number: q.question_number })
+                .eq('id', toDbUuid(q.id))
+            )
+          );
+        }
+        return delRes;
+      });
     }
   }
 
@@ -1568,10 +1536,11 @@ class MultiTenantStore {
     }
     this.set('exams', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'saveExam',
-        supabase.from('exams').upsert(
+        sb.from('exams').upsert(
           {
             id: toDbUuid(exam.id),
             school_id: toDbUuid(exam.school_id),
@@ -1600,10 +1569,11 @@ class MultiTenantStore {
     const allTokens = this.get<ExamToken[]>('tokens', INITIAL_TOKENS);
     this.set('tokens', allTokens.filter((t) => t.exam_id !== examId));
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'deleteExam',
-        supabase.from('exams').delete().eq('id', toDbUuid(examId))
+        sb.from('exams').delete().eq('id', toDbUuid(examId))
       );
     }
   }
@@ -1629,10 +1599,11 @@ class MultiTenantStore {
     }
     this.set('tokens', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'saveToken',
-        supabase.from('exam_tokens').upsert(
+        sb.from('exam_tokens').upsert(
           {
             id: toDbUuid(token.id),
             school_id: toDbUuid(token.school_id),
@@ -1665,10 +1636,11 @@ class MultiTenantStore {
     }
     this.set('sessions', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'updateSession',
-        supabase.from('exam_sessions').upsert(
+        sb.from('exam_sessions').upsert(
           {
             id: toDbUuid(session.id),
             school_id: toDbUuid(session.school_id),
@@ -1681,6 +1653,8 @@ class MultiTenantStore {
             remaining_seconds: session.remaining_seconds,
             ip_address: session.ip_address || null,
             browser_info: session.browser_info || null,
+            finished_by_admin: Boolean(session.finished_by_admin),
+            sub_test_name: session.sub_test_name || null,
             answered_count: session.answered_count ?? 0,
             total_questions: session.total_questions ?? 0,
             score: session.score ?? null,
@@ -1715,10 +1689,11 @@ class MultiTenantStore {
     }
     this.set('student_answers', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'saveStudentAnswer',
-        supabase.from('student_answers').upsert(
+        sb.from('student_answers').upsert(
           {
             id: toDbUuid(saved.id),
             session_id: toDbUuid(saved.session_id),
@@ -1730,6 +1705,48 @@ class MultiTenantStore {
             updated_at: saved.updated_at,
           },
           { onConflict: 'session_id,question_id' }
+        )
+      );
+    }
+  }
+
+  // Exam Results
+  getExamResults(schoolId?: string | null): ExamResult[] {
+    const all = this.get<ExamResult[]>('exam_results', INITIAL_RESULTS);
+    if (!schoolId) return all;
+    return all.filter((r) => r.school_id === schoolId);
+  }
+
+  saveExamResult(result: ExamResult): void {
+    const list = this.get<ExamResult[]>('exam_results', INITIAL_RESULTS);
+    const idx = list.findIndex((r) => r.session_id === result.session_id || r.id === result.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...result };
+    } else {
+      list.push(result);
+    }
+    this.setLocalCacheOnly('exam_results', list);
+
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
+      this.runBg(
+        'saveExamResult',
+        sb.from('exam_results').upsert(
+          {
+            id: toDbUuid(result.id),
+            school_id: toDbUuid(result.school_id),
+            session_id: toDbUuid(result.session_id),
+            exam_id: toDbUuid(result.exam_id),
+            student_id: toDbUuid(result.student_id),
+            total_questions: result.total_questions,
+            correct_count: result.correct_count,
+            wrong_count: result.wrong_count,
+            empty_count: result.empty_count,
+            final_score: result.final_score,
+            is_passed: Boolean(result.is_passed),
+            graded_at: result.graded_at || new Date().toISOString(),
+          },
+          { onConflict: 'session_id' }
         )
       );
     }
@@ -1752,10 +1769,11 @@ class MultiTenantStore {
     list.unshift(newLog);
     this.set('audit_logs', list);
 
-    if (isSupabaseConfigured && supabase) {
+    const sb = getSupabaseClient();
+    if (isSupabaseReady() && sb) {
       this.runBg(
         'addAuditLog',
-        supabase.from('audit_logs').insert({
+        sb.from('audit_logs').insert({
           id: newLog.id,
           school_id: newLog.school_id ? toDbUuid(newLog.school_id) : null,
           user_id: toDbUuid(newLog.user_id),
@@ -1773,6 +1791,309 @@ class MultiTenantStore {
 
     return newLog;
   }
+
+  // Pemeriksaan status koneksi & kesiapan tabel SQL di Supabase
+  async checkSupabaseHealth(): Promise<{
+    configured: boolean;
+    connected: boolean;
+    tablesReady: boolean;
+    missingTables: string[];
+    error?: string;
+  }> {
+    await ensureSupabaseConfigured();
+    const client = getSupabaseClient();
+    if (!isSupabaseReady() || !client) {
+      return {
+        configured: false,
+        connected: false,
+        tablesReady: false,
+        missingTables: [],
+        error: 'Variabel VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY belum diatur.',
+      };
+    }
+
+    const requiredTables = [
+      'schools',
+      'profiles',
+      'classes',
+      'students',
+      'question_banks',
+      'questions',
+      'exams',
+      'exam_tokens',
+      'exam_sessions',
+      'student_answers',
+      'exam_results',
+      'app_collections',
+    ];
+
+    const missingTables: string[] = [];
+    let firstError: string | undefined;
+
+    const checks = await Promise.all(
+      requiredTables.map(async (tbl) => {
+        const res = await client.from(tbl).select('*', { count: 'exact', head: true });
+        return { tbl, error: res.error };
+      })
+    );
+
+    for (const item of checks) {
+      if (item.error) {
+        missingTables.push(item.tbl);
+        if (!firstError) firstError = item.error.message;
+      }
+    }
+
+    const connected = !firstError || missingTables.length < requiredTables.length;
+    return {
+      configured: true,
+      connected,
+      tablesReady: missingTables.length === 0,
+      missingTables,
+      error: firstError,
+    };
+  }
+
+  // Restore JSON Backup lengkap langsung ke Supabase (tabel relasional + app_collections)
+  async restoreAllToSupabase(dataMap: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+    await ensureSupabaseConfigured();
+    const client = getSupabaseClient();
+    if (!isSupabaseReady() || !client) {
+      await pushBatchToServer(dataMap, false);
+      return { ok: true };
+    }
+
+    try {
+      const asArr = <T,>(k: string): T[] => (Array.isArray(dataMap[k]) ? (dataMap[k] as T[]) : []);
+
+      const schools = asArr<School>('edujian_schools');
+      if (schools.length > 0) {
+        const { error } = await client.from('schools').upsert(schools.map((s) => this.toDbSchool(s)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const profiles = asArr<Profile & { role: UserRole; password?: string }>('edujian_profiles');
+      if (profiles.length > 0) {
+        const { error } = await client.from('profiles').upsert(profiles.map((p) => this.toDbProfile(p)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const classes = asArr<ClassRoom>('edujian_classes');
+      if (classes.length > 0) {
+        const { error } = await client.from('classes').upsert(classes.map((c) => this.toDbClass(c)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const students = asArr<Student>('edujian_students');
+      if (students.length > 0) {
+        const { error } = await client.from('students').upsert(students.map((s) => this.toDbStudent(s)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const proctors = asArr<Proctor>('edujian_proctors');
+      if (proctors.length > 0) {
+        const { error } = await client.from('proctors').upsert(proctors.map((p) => this.toDbProctor(p)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const subjects = asArr<Subject>('edujian_subjects');
+      if (subjects.length > 0) {
+        const { error } = await client.from('subjects').upsert(subjects.map((sub) => this.toDbSubject(sub)), { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const banks = asArr<QuestionBank>('edujian_question_banks');
+      if (banks.length > 0) {
+        const { error } = await client.from('question_banks').upsert(
+          banks.map((b) => ({
+            id: toDbUuid(b.id),
+            school_id: toDbUuid(b.school_id),
+            subject_id: toDbUuid(b.subject_id),
+            title: b.title,
+            grade_level: b.grade_level,
+            description: b.description || null,
+            created_by: b.created_by && isUuid(b.created_by) ? toDbUuid(b.created_by) : null,
+            total_questions: b.total_questions || 0,
+            created_at: b.created_at,
+            updated_at: b.updated_at || new Date().toISOString(),
+          })),
+          { onConflict: 'id' }
+        );
+        if (error) throw error;
+      }
+
+      const questions = asArr<Question>('edujian_questions');
+      if (questions.length > 0) {
+        const { error } = await client.from('questions').upsert(
+          questions.map((q) => ({
+            id: toDbUuid(q.id),
+            bank_id: toDbUuid(q.bank_id),
+            school_id: toDbUuid(q.school_id),
+            question_number: q.question_number,
+            type: q.type,
+            prompt: q.prompt,
+            image_url: q.image_url || null,
+            score_weight: q.score_weight ?? 1,
+            explanation: q.explanation || null,
+            metadata: {
+              category_labels: q.category_labels || null,
+              category_statements: q.category_statements || null,
+              complex_scoring: q.complex_scoring || null,
+            },
+            created_at: q.created_at,
+          })),
+          { onConflict: 'id' }
+        );
+        if (error) throw error;
+
+        const optRows: any[] = [];
+        questions.forEach((q) => {
+          (q.options || []).forEach((opt) => {
+            optRows.push({
+              id: toDbUuid(opt.id),
+              question_id: toDbUuid(q.id),
+              option_key: opt.option_key,
+              option_text: opt.option_text,
+              is_correct: Boolean(opt.is_correct),
+            });
+          });
+        });
+        if (optRows.length > 0) {
+          await client.from('question_options').upsert(optRows, { onConflict: 'id' });
+        }
+      }
+
+      const exams = asArr<Exam>('edujian_exams');
+      if (exams.length > 0) {
+        const { error } = await client.from('exams').upsert(
+          exams.map((ex) => ({
+            id: toDbUuid(ex.id),
+            school_id: toDbUuid(ex.school_id),
+            subject_id: toDbUuid(ex.subject_id),
+            question_bank_id: toDbUuid(ex.question_bank_id),
+            title: ex.title,
+            grade_level: ex.grade_level,
+            duration_minutes: ex.duration_minutes,
+            passing_grade: ex.passing_grade,
+            status: ex.status,
+            randomize_questions: ex.randomize_questions,
+            randomize_options: ex.randomize_options,
+            created_by: ex.created_by && isUuid(ex.created_by) ? toDbUuid(ex.created_by) : null,
+            created_at: ex.created_at,
+          })),
+          { onConflict: 'id' }
+        );
+        if (error) throw error;
+      }
+
+      const tokens = asArr<ExamToken>('edujian_tokens');
+      if (tokens.length > 0) {
+        const { error } = await client.from('exam_tokens').upsert(
+          tokens.map((t) => ({
+            id: toDbUuid(t.id),
+            school_id: toDbUuid(t.school_id),
+            exam_id: toDbUuid(t.exam_id),
+            token_code: t.token_code,
+            valid_until: t.valid_until,
+            created_by: t.created_by && isUuid(t.created_by) ? toDbUuid(t.created_by) : null,
+            is_active: t.is_active,
+          })),
+          { onConflict: 'id' }
+        );
+        if (error) throw error;
+      }
+
+      const sessions = asArr<ExamSession>('edujian_sessions');
+      if (sessions.length > 0) {
+        const { error } = await client.from('exam_sessions').upsert(
+          sessions.map((s) => ({
+            id: toDbUuid(s.id),
+            school_id: toDbUuid(s.school_id),
+            exam_id: toDbUuid(s.exam_id),
+            student_id: toDbUuid(s.student_id),
+            proctor_id: s.proctor_id ? toDbUuid(s.proctor_id) : null,
+            status: s.status,
+            started_at: s.started_at || null,
+            finished_at: s.finished_at || null,
+            remaining_seconds: s.remaining_seconds,
+            ip_address: s.ip_address || null,
+            browser_info: s.browser_info || null,
+            finished_by_admin: Boolean(s.finished_by_admin),
+            sub_test_name: s.sub_test_name || null,
+            answered_count: s.answered_count ?? 0,
+            total_questions: s.total_questions ?? 0,
+            score: s.score ?? null,
+            created_at: s.created_at,
+          })),
+          { onConflict: 'id' }
+        );
+        if (error) throw error;
+      }
+
+      const answers = asArr<StudentAnswer>('edujian_student_answers');
+      if (answers.length > 0) {
+        const { error } = await client.from('student_answers').upsert(
+          answers.map((a) => ({
+            id: toDbUuid(a.id),
+            session_id: toDbUuid(a.session_id),
+            question_id: toDbUuid(a.question_id),
+            selected_option_id: a.selected_option_id ? toDbUuid(a.selected_option_id) : null,
+            answer_text: a.answer_text || null,
+            answer_payload: a.answer_payload || {},
+            is_flagged: Boolean(a.is_flagged),
+            updated_at: a.updated_at || new Date().toISOString(),
+          })),
+          { onConflict: 'session_id,question_id' }
+        );
+        if (error) throw error;
+      }
+
+      // Sinkronkan app_collections
+      await pushBatchToServer(dataMap, false);
+      await flushServerSync();
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Gagal memulihkan data ke Supabase.' };
+    }
+  }
 }
 
 export const tenantStore = new MultiTenantStore();
+
+// Subscription Realtime Supabase untuk sinkronisasi otomatis multi-perangkat
+export function subscribeToRealtimeUpdates(onDataChanged: (table: string) => void): () => void {
+  const client = getSupabaseClient();
+  if (!isSupabaseReady() || !client) {
+    return () => {};
+  }
+
+  const watchedTables = [
+    'schools',
+    'profiles',
+    'exams',
+    'exam_tokens',
+    'exam_sessions',
+    'app_collections',
+  ];
+
+  let channel: RealtimeChannel = client.channel('sintesa-realtime-sync');
+  for (const tbl of watchedTables) {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: tbl },
+      () => {
+        onDataChanged(tbl);
+      }
+    );
+  }
+
+  channel.subscribe();
+
+  return () => {
+    try {
+      void client.removeChannel(channel);
+    } catch {
+      // ignore cleanup errors
+    }
+  };
+}

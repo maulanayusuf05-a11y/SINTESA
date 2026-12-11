@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { tkaStore } from '../../../lib/tkaStore';
 import { tenantStore } from '../../../lib/supabase';
-import { pushBatchToServer, isSyncableLocalKey } from '../../../lib/serverSync';
+import { SUPABASE_SQL_SCHEMA } from '../../../lib/sqlSchema';
+import { useAuth } from '../../../contexts/AuthContext';
 import { SystemSettingsConfig } from '../../../types/tka';
 import { TkaAiPolicyView } from './TkaAiPolicyView';
 import {
@@ -14,6 +15,12 @@ import {
   CheckCircle,
   Download,
   Upload,
+  Database,
+  RefreshCw,
+  Copy,
+  Check,
+  Code2,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface TkaPengaturanSistemViewProps {
@@ -44,15 +51,76 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
     if (onNavigate) onNavigate(tab);
   };
 
+  const { syncAllFromSupabase } = useAuth();
   const [settings, setSettings] = useState<SystemSettingsConfig>(() =>
     tkaStore.getSystemSettings()
   );
   const [toast, setToast] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [dbHealth, setDbHealth] = useState<{
+    configured: boolean;
+    connected: boolean;
+    tablesReady: boolean;
+    missingTables: string[];
+    error?: string;
+  } | null>(null);
+  const [isCheckingDb, setIsCheckingDb] = useState(false);
+  const [isSyncingDb, setIsSyncingDb] = useState(false);
+  const [showSqlScript, setShowSqlScript] = useState(false);
+  const [sqlCopied, setSqlCopied] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const refreshDbHealth = useCallback(async () => {
+    setIsCheckingDb(true);
+    const res = await tenantStore.checkSupabaseHealth();
+    setDbHealth(res);
+    setIsCheckingDb(false);
+  }, []);
+
+  useEffect(() => {
+    if (activeSubTab === 'penyimpanan_backup') {
+      void refreshDbHealth();
+    }
+  }, [activeSubTab, refreshDbHealth]);
+
+  const handleManualSupabaseSync = async () => {
+    setIsSyncingDb(true);
+    const syncRes = await syncAllFromSupabase();
+    await refreshDbHealth();
+    setIsSyncingDb(false);
+    if (syncRes.ok) {
+      showToast('Data berhasil disinkronkan dari Supabase.');
+    } else {
+      showToast(syncRes.error || 'Gagal menyinkronkan data dengan Supabase.');
+    }
+  };
+
+  const handleCopySql = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_SQL_SCHEMA);
+      setSqlCopied(true);
+      showToast('Skrip SQL Editor Supabase berhasil disalin.');
+      setTimeout(() => setSqlCopied(false), 2500);
+    } catch {
+      showToast('Gagal menyalin otomatis. Silakan gunakan tombol Unduh schema.sql.');
+    }
+  };
+
+  const handleDownloadSql = () => {
+    const blob = new Blob([SUPABASE_SQL_SCHEMA], { type: 'text/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sintesa-supabase-schema.sql';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Berkas SQL schema berhasil diunduh.');
   };
 
   const handleSaveSection = (e: React.FormEvent, label: string) => {
@@ -129,18 +197,23 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
       let restoredKeys = 0;
       const syncEntries: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(dataMap)) {
-        if (k.startsWith('edujian_') || k.startsWith('tka_')) {
+        if (
+          (k.startsWith('edujian_') || k.startsWith('tka_')) &&
+          k !== 'edujian_active_session' &&
+          k !== 'edujian_supabase_custom_config'
+        ) {
           localStorage.setItem(k, JSON.stringify(v));
-          if (isSyncableLocalKey(k)) {
-            syncEntries[k] = v;
-          }
+          syncEntries[k] = v;
           restoredKeys++;
         }
       }
       if (Object.keys(syncEntries).length > 0) {
-        await pushBatchToServer(syncEntries, false);
+        const restoreRes = await tenantStore.restoreAllToSupabase(syncEntries);
+        if (!restoreRes.ok) {
+          setRestoreError(restoreRes.error || 'Sebagian data gagal dikirim ke Supabase.');
+        }
       }
-      showToast(`Berhasil memulihkan ${restoredKeys} koleksi data. Muat ulang halaman bila perlu.`);
+      showToast(`Berhasil memulihkan ${restoredKeys} koleksi data ke Supabase.`);
     } catch (err: any) {
       setRestoreError(err?.message || 'Gagal membaca berkas JSON.');
     } finally {
@@ -496,11 +569,105 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
       {/* TAB 4: PENYIMPANAN DAN BACKUP */}
       {activeSubTab === 'penyimpanan_backup' && (
         <div className="space-y-4 text-xs">
+          {/* Status Koneksi Supabase Online & Cloudflare */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="pb-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <Database className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Koneksi Penyimpanan Online (Supabase PostgreSQL)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Seluruh data sekolah, soal, ujian, proktor, peserta, dan pengaturan tersimpan online di Supabase.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleManualSupabaseSync}
+                disabled={isSyncingDb || isCheckingDb}
+                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-lg font-semibold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDb || isCheckingDb ? 'animate-spin' : ''}`} />
+                <span>{isSyncingDb ? 'Menyinkronkan...' : 'Sinkronkan dengan Supabase'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <div className="text-[11px] text-slate-500 font-medium">Konfigurasi Environment</div>
+                <div className="mt-1 font-bold text-slate-900 flex items-center gap-1.5">
+                  {dbHealth?.configured ? (
+                    <>
+                      <CheckCircle className="w-4 h-4 text-emerald-600" />
+                      <span>Aktif (Cloudflare / Vite Env)</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <span>Belum Dikonfigurasi</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <div className="text-[11px] text-slate-500 font-medium">Koneksi Database Online</div>
+                <div className="mt-1 font-bold text-slate-900 flex items-center gap-1.5">
+                  {dbHealth?.connected ? (
+                    <>
+                      <CheckCircle className="w-4 h-4 text-emerald-600" />
+                      <span>Terhubung Online</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <span>{isCheckingDb ? 'Memeriksa...' : 'Belum Terhubung'}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <div className="text-[11px] text-slate-500 font-medium">Kesiapan Tabel SQL Editor</div>
+                <div className="mt-1 font-bold text-slate-900 flex items-center gap-1.5">
+                  {dbHealth?.tablesReady ? (
+                    <>
+                      <CheckCircle className="w-4 h-4 text-emerald-600" />
+                      <span>Seluruh Tabel Siap</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-rose-600" />
+                      <span>
+                        {dbHealth?.configured
+                          ? `${dbHealth.missingTables.length} Tabel Belum Dibuat`
+                          : 'Menunggu Koneksi'}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {dbHealth?.configured && !dbHealth.tablesReady && dbHealth.missingTables.length > 0 && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                <strong>Perhatian:</strong> Tabel berikut belum ditemukan di Supabase:{' '}
+                <span className="font-mono">{dbHealth.missingTables.join(', ')}</span>. Jalankan skrip{' '}
+                <strong>SQL Editor Supabase</strong> di bawah ini agar aplikasi berjalan stabil.
+              </div>
+            )}
+          </div>
+
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div className="pb-3 border-b border-slate-100">
-              <h2 className="text-sm font-bold text-slate-900">Ringkasan Penyimpanan Data</h2>
+              <h2 className="text-sm font-bold text-slate-900">Ringkasan Penyimpanan Data Online</h2>
               <p className="text-xs text-slate-500">
-                Jumlah rekaman data aktif yang tersimpan di penyimpanan lokal browser dan tersinkronisasi ke database.
+                Jumlah rekaman data aktif yang tersimpan di Supabase PostgreSQL dan tersinkronisasi real-time antar perangkat.
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -523,7 +690,7 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Pencadangan & Pemulihan (JSON)</h2>
                 <p className="text-xs text-slate-500">
-                  Unduh salinan lengkap data aplikasi atau pulihkan dari berkas cadangan JSON.
+                  Unduh salinan lengkap data aplikasi atau pulihkan cadangan JSON langsung ke database Supabase.
                 </p>
               </div>
               <div className="text-[11px] font-mono text-slate-500">
@@ -561,6 +728,57 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
                 />
               </label>
             </div>
+          </div>
+
+          {/* Skrip SQL Editor Supabase */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="pb-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200">
+                  <Code2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Skrip SQL Editor Supabase (Stabil & Idempoten)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Salin dan jalankan skrip ini di Supabase &rarr; SQL Editor untuk membuat seluruh 22 tabel, indeks, RLS, trigger, dan Realtime.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopySql}
+                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold inline-flex items-center gap-1.5"
+                >
+                  {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{sqlCopied ? 'Tersalin' : 'Salin Skrip SQL'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSql}
+                  className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh .sql</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSqlScript((prev) => !prev)}
+                  className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-semibold"
+                >
+                  {showSqlScript ? 'Sembunyikan Skrip' : 'Lihat Skrip SQL'}
+                </button>
+              </div>
+            </div>
+
+            {showSqlScript && (
+              <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-96 overflow-y-auto border border-slate-800">
+                {SUPABASE_SQL_SCHEMA}
+              </pre>
+            )}
           </div>
         </div>
       )}

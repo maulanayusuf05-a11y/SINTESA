@@ -4,10 +4,17 @@
  * Terintegrasi dengan sinkronisasi Supabase PostgreSQL & fallback cache lokal
  */
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { UserRole, Profile, School, ClassRoom, Subject } from '../types/database';
-import { tenantStore, isSupabaseConfigured, supabase, generateUuid, fromDbUuid } from '../lib/supabase';
-import { flushServerSync, syncStoreWithServer } from '../lib/serverSync';
+import {
+  tenantStore,
+  getSupabaseClient,
+  isSupabaseReady,
+  subscribeToRealtimeUpdates,
+  generateUuid,
+  fromDbUuid,
+} from '../lib/supabase';
+import { flushServerSync } from '../lib/serverSync';
 
 export interface RegisterSchoolData {
   school_name: string;
@@ -61,16 +68,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const syncAllFromSupabase = async () => {
+  const syncAllFromSupabase = useCallback(async () => {
     const res = await tenantStore.syncFromSupabase();
     const schools = tenantStore.getSchools();
     setAllSchools(schools);
-    if (user?.school_id) {
-      const current = schools.find((s) => s.id === user.school_id) || null;
-      setCurrentSchool(current);
+    setUser((prevUser) => {
+      if (prevUser?.school_id) {
+        const current = schools.find((s) => s.id === prevUser.school_id) || null;
+        setCurrentSchool(current);
+      }
+      return prevUser;
+    });
+    if (res.ok && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sintesa-realtime-sync'));
     }
     return res;
-  };
+  }, []);
 
   useEffect(() => {
     const initAuth = async () => {
@@ -121,11 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const now = Date.now();
       if (now - lastSyncAt < 5000) return;
       lastSyncAt = now;
-      void syncStoreWithServer().then((res) => {
-        if (res.ok) {
-          setAllSchools(tenantStore.getSchools());
-        }
-      });
+      void syncAllFromSupabase();
     };
     window.addEventListener('focus', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
@@ -133,7 +142,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
-  }, []);
+  }, [syncAllFromSupabase]);
+
+  // Sinkronisasi Supabase Realtime saat pengguna aktif
+  useEffect(() => {
+    if (isLoading || !user || !isSupabaseReady()) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeToRealtimeUpdates(() => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        void syncAllFromSupabase();
+      }, 900);
+    });
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsubscribe();
+    };
+  }, [isLoading, user?.id, syncAllFromSupabase]);
 
   useEffect(() => {
     if (user?.school_id) {
@@ -152,20 +177,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAllSchools(tenantStore.getSchools());
 
     // 1. Coba via Supabase Auth jika online & terkonfigurasi serta input berbentuk email
-    if (isSupabaseConfigured && supabase && email.includes('@')) {
+    const sbLogin = getSupabaseClient();
+    if (isSupabaseReady() && sbLogin && email.includes('@')) {
       try {
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        const { data: authData, error: authError } = await sbLogin.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (!authError && authData.user) {
-          const { data: profileData } = await supabase
+          const { data: profileData } = await sbLogin
             .from('profiles')
             .select('*')
             .eq('id', authData.user.id)
             .maybeSingle();
 
-          const { data: roleData } = await supabase
+          const { data: roleData } = await sbLogin
             .from('user_roles')
             .select('role')
             .eq('user_id', authData.user.id)
@@ -271,7 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!found) {
       setIsLoading(false);
-      if (isSupabaseConfigured && !syncRes.ok && syncRes.error) {
+      if (isSupabaseReady() && !syncRes.ok && syncRes.error) {
         return {
           success: false,
           error: `Gagal sinkronisasi database Supabase (${syncRes.error}). Pastikan skrip SQL Editor di Supabase sudah dijalankan.`,
@@ -413,9 +439,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const nowIso = new Date().toISOString();
 
     // Opsional: Daftarkan juga ke Supabase Auth bila berbentuk email dan Supabase aktif
-    if (isSupabaseConfigured && supabase && data.email.includes('@')) {
+    const sbSignup = getSupabaseClient();
+    if (isSupabaseReady() && sbSignup && data.email.includes('@')) {
       try {
-        const { data: authData } = await supabase.auth.signUp({
+        const { data: authData } = await sbSignup.auth.signUp({
           email: data.email.trim(),
           password: data.password,
           options: {
@@ -489,7 +516,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }));
 
     // Jika Supabase aktif, simpan secara terverifikasi ke PostgreSQL terlebih dahulu
-    if (isSupabaseConfigured) {
+    if (isSupabaseReady()) {
       const sbRes = await tenantStore.registerSchoolToSupabase({
         school: newSchool,
         profile: newAdminProfile,
@@ -548,8 +575,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         entity_id: user.id,
       });
     }
-    if (isSupabaseConfigured && supabase) {
-      supabase.auth.signOut().catch(() => {});
+    const sbSignOut = getSupabaseClient();
+    if (isSupabaseReady() && sbSignOut) {
+      sbSignOut.auth.signOut().catch(() => {});
     }
     setUser(null);
     setCurrentSchool(null);
@@ -577,9 +605,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Alamat email / username tidak ditemukan dalam pangkalan data.' };
     }
 
-    if (isSupabaseConfigured && supabase && cleanEmail.includes('@')) {
+    const sbReset = getSupabaseClient();
+    if (isSupabaseReady() && sbReset && cleanEmail.includes('@')) {
       try {
-        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        const { error } = await sbReset.auth.resetPasswordForEmail(cleanEmail, {
           redirectTo: window.location.origin,
         });
         if (!error) {

@@ -61,11 +61,11 @@ class ProctorStore {
     }
   }
 
-  private set<T>(key: string, val: T): void {
+  private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `edujian_proctor_${key}`;
       localStorage.setItem(fullKey, JSON.stringify(val));
-      void pushKeyToServer(fullKey, val);
+      void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error('Failed saving proctorStore:', e);
     }
@@ -88,7 +88,7 @@ class ProctorStore {
       created_at: new Date().toISOString(),
     };
     all.unshift(saved);
-    this.set('reset_requests', all);
+    this.set('reset_requests', all, saved.school_id);
     return saved;
   }
 
@@ -106,7 +106,7 @@ class ProctorStore {
         resolved_by: resolvedBy,
         resolved_at: new Date().toISOString(),
       };
-      this.set('reset_requests', all);
+      this.set('reset_requests', all, all[idx].school_id);
     }
   }
 
@@ -144,7 +144,7 @@ class ProctorStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.push(saved);
-    this.set('kelompok_states', all);
+    this.set('kelompok_states', all, schoolId);
     return saved;
   }
 
@@ -163,7 +163,7 @@ class ProctorStore {
         session_id: sessionId,
         set_at: new Date().toISOString(),
       });
-      this.set('status_tes_set_flags', all);
+      this.set('status_tes_set_flags', all, schoolId);
     }
   }
 
@@ -206,7 +206,7 @@ class ProctorStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.unshift(saved);
-    this.set('berita_acara', all);
+    this.set('berita_acara', all, saved.school_id);
     return saved;
   }
 }

@@ -190,8 +190,12 @@ export default {
       const geminiOk = Boolean(env.GEMINI_API_KEY);
       const openaiOk = Boolean(env.OPENAI_API_KEY);
       const workersAiOk = Boolean(env.AI);
+      const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim();
+      const supabaseAnonKey = (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim();
       return jsonResponse({
         ok: true,
+        runtime: 'cloudflare-worker',
+        supabaseConfigured: Boolean(supabaseUrl.startsWith('https://') && supabaseAnonKey),
         aiConfigured: geminiOk || openaiOk || workersAiOk,
         providers: {
           gemini: { configured: geminiOk, model: GEMINI_MODEL },
@@ -420,6 +424,10 @@ export default {
         const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
         return jsonResponse({ error: err?.message || 'Gagal membaca dokumen dengan AI.' }, status);
       }
+    }
+
+    if (url.pathname.startsWith('/api/')) {
+      return jsonResponse({ ok: false, error: 'Endpoint API tidak ditemukan.' }, 404);
     }
 
     return env.ASSETS.fetch(request);

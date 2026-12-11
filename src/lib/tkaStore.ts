@@ -1,4 +1,4 @@
-import { pushKeyToServer } from './serverSync';
+import { deleteSchoolCollectionsFromSupabase, pushKeyToServer } from './serverSync';
 import {
   Announcement,
   HelpdeskTicket,
@@ -50,11 +50,11 @@ class TkaStore {
     }
   }
 
-  private set<T>(key: string, val: T): void {
+  private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `tka_${key}`;
       localStorage.setItem(fullKey, JSON.stringify(val));
-      void pushKeyToServer(fullKey, val);
+      void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error(e);
     }
@@ -107,7 +107,7 @@ class TkaStore {
       updated_at: new Date().toISOString(),
     };
     all.unshift(newTicket);
-    this.set('tickets', all);
+    this.set('tickets', all, newTicket.school_id);
     return newTicket;
   }
 
@@ -116,7 +116,7 @@ class TkaStore {
     const idx = all.findIndex((t) => t.id === id);
     if (idx >= 0) {
       all[idx] = { ...all[idx], ...updates, updated_at: new Date().toISOString() };
-      this.set('tickets', all);
+      this.set('tickets', all, all[idx].school_id);
     }
   }
 
@@ -134,7 +134,7 @@ class TkaStore {
       id: 'pc-' + Math.random().toString(36).substring(2, 9),
     };
     all.push(newPc);
-    this.set('proctor_computers', all);
+    this.set('proctor_computers', all, newPc.school_id);
     return newPc;
   }
 
@@ -180,7 +180,7 @@ class TkaStore {
       submitted_at: new Date().toISOString(),
     };
     all.unshift(newReq);
-    this.set('blank_spot_requests', all);
+    this.set('blank_spot_requests', all, newReq.school_id);
     return newReq;
   }
 
@@ -194,7 +194,7 @@ class TkaStore {
         rejection_reason: status === 'rejected' ? rejection_reason : undefined,
         reviewed_at: new Date().toISOString(),
       };
-      this.set('blank_spot_requests', all);
+      this.set('blank_spot_requests', all, all[idx].school_id);
     }
   }
 
@@ -214,7 +214,7 @@ class TkaStore {
       submitted_at: new Date().toISOString(),
     };
     all.unshift(newReq);
-    this.set('permission_requests', all);
+    this.set('permission_requests', all, newReq.school_id);
     return newReq;
   }
 
@@ -228,7 +228,7 @@ class TkaStore {
         rejection_note: status === 'rejected' ? rejection_note : undefined,
         reviewed_at: new Date().toISOString(),
       };
-      this.set('permission_requests', all);
+      this.set('permission_requests', all, all[idx].school_id);
     }
   }
 
@@ -431,7 +431,7 @@ class TkaStore {
       count: nextCount,
       lastUsedAt: new Date().toISOString(),
     };
-    this.set('ai_usage_daily', cleaned);
+    this.set('ai_usage_daily', cleaned, schoolId);
     return nextCount;
   }
 
@@ -444,7 +444,7 @@ class TkaStore {
         cleaned[sid] = rec;
       }
     }
-    this.set('ai_usage_daily', cleaned);
+    this.set('ai_usage_daily', cleaned, schoolId);
   }
 
   canSchoolUseAi(
@@ -527,22 +527,27 @@ class TkaStore {
   cleanupSchoolData(schoolId: string): void {
     this.set(
       'tickets',
-      this.getTickets().filter((t) => t.school_id !== schoolId)
+      this.getTickets().filter((t) => t.school_id !== schoolId),
+      schoolId
     );
     this.set(
       'proctor_computers',
-      this.getProctorComputers().filter((p) => p.school_id !== schoolId)
+      this.getProctorComputers().filter((p) => p.school_id !== schoolId),
+      schoolId
     );
     this.set(
       'blank_spot_requests',
-      this.getBlankSpotRequests().filter((r) => r.school_id !== schoolId)
+      this.getBlankSpotRequests().filter((r) => r.school_id !== schoolId),
+      schoolId
     );
     this.set(
       'permission_requests',
-      this.getPermissionRequests().filter((r) => r.school_id !== schoolId)
+      this.getPermissionRequests().filter((r) => r.school_id !== schoolId),
+      schoolId
     );
     this.resetSchoolAiOverride(schoolId);
     this.resetSchoolAiUsageToday(schoolId);
+    void deleteSchoolCollectionsFromSupabase(schoolId);
   }
 
   // =========================================================================

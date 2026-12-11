@@ -342,8 +342,16 @@ async function startServer() {
     const workersAiOk = Boolean(
       process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN
     );
+    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+    const supabaseAnonKey = (
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
     res.json({
       ok: true,
+      runtime: 'node',
+      supabaseConfigured: Boolean(supabaseUrl.startsWith('https://') && supabaseAnonKey),
       aiConfigured: geminiOk || openaiOk || workersAiOk,
       providers: {
         gemini: { configured: geminiOk, model: GEMINI_MODEL },

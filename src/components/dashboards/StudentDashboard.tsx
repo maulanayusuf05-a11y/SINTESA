@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { tenantStore, generateUuid, isSupabaseConfigured } from '../../lib/supabase';
+import {
+  tenantStore,
+  generateUuid,
+  getSupabaseClient,
+  isSupabaseReady,
+  toDbUuid,
+} from '../../lib/supabase';
 import { schoolAdminStore, SchoolExamSchedule } from '../../lib/schoolAdminStore';
 import { findStudentProfile } from '../../lib/accountUtils';
 import { TutWuriLogo } from '../common/TutWuriLogo';
@@ -116,9 +122,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     async (silent = false) => {
       if (!schoolId) return;
       setIsSyncing(true);
-      if (isSupabaseConfigured) {
-        await syncAllFromSupabase();
-      }
+      await syncAllFromSupabase();
       reloadLocalSchoolData();
       setIsSyncing(false);
       if (!silent) {
@@ -135,7 +139,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     [schoolId, syncAllFromSupabase, reloadLocalSchoolData, currentSchool?.name]
   );
 
-  // Auto-sync saat login & sinkron real-time antar tab browser (Admin Sekolah <-> Peserta)
+  // Auto-sync saat login & sinkron real-time antar tab/perangkat (Supabase Realtime & StorageEvent)
   useEffect(() => {
     handleSyncFromSchool(true);
     const onStorage = (e: StorageEvent) => {
@@ -143,8 +147,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
         reloadLocalSchoolData();
       }
     };
+    const onRealtime = () => {
+      reloadLocalSchoolData();
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('sintesa-realtime-sync', onRealtime);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('sintesa-realtime-sync', onRealtime);
+    };
   }, [handleSyncFromSchool, reloadLocalSchoolData]);
 
   // Identitas Peserta Terdaftar
@@ -340,6 +351,51 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     return Math.round((earnedWeight / totalWeight) * 100 * 100) / 100;
   };
 
+  const computeQuestionOutcome = (
+    qList: Question[],
+    map: Record<string, StudentAnswer>
+  ): { correctCount: number; wrongCount: number; emptyCount: number } => {
+    let correctCount = 0;
+    let wrongCount = 0;
+    let emptyCount = 0;
+
+    qList.forEach((q) => {
+      const ans = map[q.id];
+      if (!isQuestionAnswered(q, ans)) {
+        emptyCount += 1;
+        return;
+      }
+
+      const norm = normalizeQType(q.type);
+      let isCorrect = false;
+      if (norm === 'pg_tunggal') {
+        const chosen = ans?.answer_payload?.selected_keys?.[0];
+        const correctOpt = (q.options || []).find((o) => o.is_correct);
+        isCorrect = Boolean(chosen && correctOpt && chosen === correctOpt.option_key);
+      } else if (norm === 'pg_kompleks') {
+        const chosenSet = new Set(ans?.answer_payload?.selected_keys || []);
+        const correctSet = new Set(
+          (q.options || []).filter((o) => o.is_correct).map((o) => o.option_key)
+        );
+        isCorrect =
+          correctSet.size > 0 &&
+          chosenSet.size === correctSet.size &&
+          Array.from(chosenSet).every((k) => correctSet.has(k));
+      } else if (norm === 'pg_kategori') {
+        const statements = q.category_statements || [];
+        const catAns = ans?.answer_payload?.category_answers || {};
+        isCorrect =
+          statements.length > 0 &&
+          statements.every((st) => catAns[st.id] && catAns[st.id] === st.correct_category);
+      }
+
+      if (isCorrect) correctCount += 1;
+      else wrongCount += 1;
+    });
+
+    return { correctCount, wrongCount, emptyCount };
+  };
+
   const finalizeExamSubmission = useCallback(() => {
     const qList = examQuestionsRef.current;
     const map = answersMapRef.current;
@@ -347,16 +403,33 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     const answered = countAnsweredQuestions(qList, map);
     const total = qList.length;
     const score = computeAutoScore(qList, map);
+    const outcome = computeQuestionOutcome(qList, map);
+    const nowIso = new Date().toISOString();
 
     if (sess) {
       tenantStore.updateSession({
         ...sess,
         status: 'submitted',
-        finished_at: new Date().toISOString(),
+        finished_at: nowIso,
         remaining_seconds: 0,
         answered_count: answered,
         total_questions: total,
         score,
+      });
+
+      tenantStore.saveExamResult({
+        id: generateUuid(),
+        school_id: sess.school_id,
+        session_id: sess.id,
+        exam_id: sess.exam_id,
+        student_id: sess.student_id,
+        total_questions: total,
+        correct_count: outcome.correctCount,
+        wrong_count: outcome.wrongCount,
+        empty_count: outcome.emptyCount,
+        final_score: score,
+        is_passed: score >= (activeExam?.passing_grade ?? 75),
+        graded_at: nowIso,
       });
     }
 
@@ -377,7 +450,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
       entity_id: activeExam?.id,
       details: { exam_title: activeExam?.title, answered, total, score },
     });
-  }, [schoolId, user?.id, user?.email, activeExam?.id, activeExam?.title]);
+  }, [schoolId, user?.id, user?.email, activeExam?.id, activeExam?.title, activeExam?.passing_grade]);
 
   // Timer & Sinkronisasi Sesi Real-time saat ujian berlangsung
   useEffect(() => {
@@ -394,11 +467,34 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
       });
     }, 1000);
 
-    const progressSync = setInterval(() => {
+    const progressSync = setInterval(async () => {
       const currentSess = activeSessionRef.current;
       if (!currentSess) return;
 
-      // Cek apakah proktor / admin sekolah mengakhiri sesi dari portal pengawas
+      // Cek langsung status sesi di Supabase untuk mendeteksi paksa-selesai oleh Proktor/Admin lintas perangkat
+      const sb = getSupabaseClient();
+      if (isSupabaseReady() && sb) {
+        try {
+          const { data: remoteRow } = await sb
+            .from('exam_sessions')
+            .select('status, finished_by_admin')
+            .eq('id', toDbUuid(currentSess.id))
+            .maybeSingle();
+
+          if (
+            remoteRow &&
+            (remoteRow.status === 'submitted' || remoteRow.status === 'graded') &&
+            remoteRow.finished_by_admin
+          ) {
+            finalizeExamSubmission();
+            return;
+          }
+        } catch {
+          // abaikan gangguan jaringan sementara
+        }
+      }
+
+      // Cek juga cache lokal
       const latestRemote = tenantStore
         .getSessions(schoolId)
         .find((s) => s.id === currentSess.id);
@@ -430,7 +526,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     e.preventDefault();
     setConfirmError(null);
 
-    if (isSupabaseConfigured) {
+    if (isSupabaseReady()) {
       await syncAllFromSupabase();
       reloadLocalSchoolData();
     }
@@ -505,7 +601,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
   const handleStartExamFromPopup2 = async () => {
     if (!activeExam) return;
 
-    if (isSupabaseConfigured) {
+    if (isSupabaseReady()) {
       await syncAllFromSupabase();
       reloadLocalSchoolData();
     }

@@ -121,11 +121,11 @@ class SchoolAdminStore {
     }
   }
 
-  private set<T>(key: string, val: T): void {
+  private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `edujian_sa_${key}`;
       localStorage.setItem(fullKey, JSON.stringify(val));
-      void pushKeyToServer(fullKey, val);
+      void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error('Failed saving schoolAdminStore:', e);
     }
@@ -152,13 +152,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.unshift(saved);
-    this.set('teachers', all);
+    this.set('teachers', all, saved.school_id);
     return saved;
   }
 
   deleteTeacher(id: string): void {
-    const all = this.get<SchoolTeacher[]>('teachers', []).filter((t) => t.id !== id);
-    this.set('teachers', all);
+    const prev = this.get<SchoolTeacher[]>('teachers', []);
+    const target = prev.find((t) => t.id === id);
+    const all = prev.filter((t) => t.id !== id);
+    this.set('teachers', all, target?.school_id);
   }
 
   // ==================== JADWAL UJIAN ====================
@@ -178,13 +180,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.unshift(saved);
-    this.set('schedules', all);
+    this.set('schedules', all, saved.school_id);
     return saved;
   }
 
   deleteExamSchedule(id: string): void {
-    const all = this.get<SchoolExamSchedule[]>('schedules', []).filter((s) => s.id !== id);
-    this.set('schedules', all);
+    const prev = this.get<SchoolExamSchedule[]>('schedules', []);
+    const target = prev.find((s) => s.id === id);
+    const all = prev.filter((s) => s.id !== id);
+    this.set('schedules', all, target?.school_id);
   }
 
   // ==================== SESI UJIAN ====================
@@ -216,7 +220,7 @@ class SchoolAdminStore {
       },
     ];
     if (schoolId) {
-      this.set('session_slots', [...all, ...defaults]);
+      this.set('session_slots', [...all, ...defaults], schoolId);
     }
     return defaults;
   }
@@ -233,13 +237,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.push(saved);
-    this.set('session_slots', all);
+    this.set('session_slots', all, saved.school_id);
     return saved;
   }
 
   deleteSessionSlot(id: string): void {
-    const all = this.get<SchoolExamSessionSlot[]>('session_slots', []).filter((s) => s.id !== id);
-    this.set('session_slots', all);
+    const prev = this.get<SchoolExamSessionSlot[]>('session_slots', []);
+    const target = prev.find((s) => s.id === id);
+    const all = prev.filter((s) => s.id !== id);
+    this.set('session_slots', all, target?.school_id);
   }
 
   // ==================== RUANG UJIAN ====================
@@ -262,7 +268,7 @@ class SchoolAdminStore {
       },
     ];
     if (schoolId) {
-      this.set('exam_rooms', [...all, ...defaults]);
+      this.set('exam_rooms', [...all, ...defaults], schoolId);
     }
     return defaults;
   }
@@ -277,13 +283,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.push(saved);
-    this.set('exam_rooms', all);
+    this.set('exam_rooms', all, saved.school_id);
     return saved;
   }
 
   deleteExamRoom(id: string): void {
-    const all = this.get<SchoolExamRoom[]>('exam_rooms', []).filter((r) => r.id !== id);
-    this.set('exam_rooms', all);
+    const prev = this.get<SchoolExamRoom[]>('exam_rooms', []);
+    const target = prev.find((r) => r.id === id);
+    const all = prev.filter((r) => r.id !== id);
+    this.set('exam_rooms', all, target?.school_id);
   }
 
   // ==================== PENUGASAN PENGAWAS ====================
@@ -305,13 +313,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.unshift(saved);
-    this.set('proctor_assignments', all);
+    this.set('proctor_assignments', all, saved.school_id);
     return saved;
   }
 
   deleteProctorAssignment(id: string): void {
-    const all = this.get<ProctorAssignment[]>('proctor_assignments', []).filter((a) => a.id !== id);
-    this.set('proctor_assignments', all);
+    const prev = this.get<ProctorAssignment[]>('proctor_assignments', []);
+    const target = prev.find((a) => a.id === id);
+    const all = prev.filter((a) => a.id !== id);
+    this.set('proctor_assignments', all, target?.school_id);
   }
 
   // ==================== PEMBAGIAN PESERTA UJIAN ====================
@@ -337,22 +347,22 @@ class SchoolAdminStore {
       id: generateUuid(),
       created_at: now,
     }));
-    this.set('participant_allocations', [...created, ...kept]);
+    this.set('participant_allocations', [...created, ...kept], schoolId);
     return this.getParticipantAllocations(schoolId);
   }
 
   deleteParticipantAllocation(id: string): void {
-    const all = this.get<ParticipantAllocation[]>('participant_allocations', []).filter(
-      (a) => a.id !== id
-    );
-    this.set('participant_allocations', all);
+    const prev = this.get<ParticipantAllocation[]>('participant_allocations', []);
+    const target = prev.find((a) => a.id === id);
+    const all = prev.filter((a) => a.id !== id);
+    this.set('participant_allocations', all, target?.school_id);
   }
 
   clearParticipantAllocationsForExam(schoolId: string, examId: string): void {
     const all = this.get<ParticipantAllocation[]>('participant_allocations', []).filter(
       (a) => !(a.school_id === schoolId && a.exam_id === examId)
     );
-    this.set('participant_allocations', all);
+    this.set('participant_allocations', all, schoolId);
   }
 
   // ==================== PENGUMUMAN INTERNAL SEKOLAH ====================
@@ -374,13 +384,15 @@ class SchoolAdminStore {
     };
     if (idx >= 0) all[idx] = saved;
     else all.unshift(saved);
-    this.set('announcements', all);
+    this.set('announcements', all, saved.school_id);
     return saved;
   }
 
   deleteSchoolAnnouncement(id: string): void {
-    const all = this.get<SchoolAnnouncementItem[]>('announcements', []).filter((a) => a.id !== id);
-    this.set('announcements', all);
+    const prev = this.get<SchoolAnnouncementItem[]>('announcements', []);
+    const target = prev.find((a) => a.id === id);
+    const all = prev.filter((a) => a.id !== id);
+    this.set('announcements', all, target?.school_id);
   }
 
   // ==================== PENGATURAN SEKOLAH ====================
@@ -415,7 +427,7 @@ class SchoolAdminStore {
       updated_at: new Date().toISOString(),
     };
     all[schoolId] = next;
-    this.set('school_settings', all);
+    this.set('school_settings', all, schoolId);
     return next;
   }
 }
