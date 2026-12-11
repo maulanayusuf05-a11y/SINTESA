@@ -47,7 +47,7 @@ export const SchoolMultiTenantView: React.FC<SchoolMultiTenantViewProps> = ({
     setSyncMessage({
       ok: res.ok,
       text: res.ok
-        ? `Data ${school?.name || 'sekolah'} berhasil disinkronkan dengan database Supabase.`
+        ? `Data ${school?.name || 'sekolah'} berhasil disinkronkan dengan server.`
         : res.error || 'Sinkronisasi disimpan pada cache lokal.',
     });
     setTimeout(() => setSyncMessage(null), 4000);

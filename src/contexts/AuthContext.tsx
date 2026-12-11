@@ -7,6 +7,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserRole, Profile, School, ClassRoom, Subject } from '../types/database';
 import { tenantStore, isSupabaseConfigured, supabase, generateUuid, fromDbUuid } from '../lib/supabase';
+import { flushServerSync, syncStoreWithServer } from '../lib/serverSync';
 
 export interface RegisterSchoolData {
   school_name: string;
@@ -74,9 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const initAuth = async () => {
       setIsLoading(true);
-      if (isSupabaseConfigured) {
-        await tenantStore.syncFromSupabase();
-      }
+      await tenantStore.syncFromSupabase();
       const schools = tenantStore.getSchools();
       setAllSchools(schools);
 
@@ -84,9 +83,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (savedUserStr) {
         try {
           const parsedUser = JSON.parse(savedUserStr);
-          setUser(parsedUser);
-          if (parsedUser.school_id) {
-            const sch = schools.find((s) => s.id === parsedUser.school_id) || null;
+          const freshProfile = tenantStore
+            .getProfiles()
+            .find(
+              (p) =>
+                p.id === parsedUser.id ||
+                (p.email || '').trim().toLowerCase() === (parsedUser.email || '').trim().toLowerCase()
+            );
+          const resolvedUser = freshProfile
+            ? { ...parsedUser, ...freshProfile, role: freshProfile.role }
+            : parsedUser;
+          setUser(resolvedUser);
+          if (freshProfile) {
+            localStorage.setItem('edujian_active_session', JSON.stringify(resolvedUser));
+          }
+          if (resolvedUser.school_id) {
+            const sch = schools.find((s) => s.id === resolvedUser.school_id) || null;
             setCurrentSchool(sch);
           }
         } catch {
@@ -103,6 +115,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    let lastSyncAt = Date.now();
+    const handleFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastSyncAt < 5000) return;
+      lastSyncAt = now;
+      void syncStoreWithServer().then((res) => {
+        if (res.ok) {
+          setAllSchools(tenantStore.getSchools());
+        }
+      });
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, []);
+
+  useEffect(() => {
     if (user?.school_id) {
       const sch = allSchools.find((s) => s.id === user.school_id) || null;
       setCurrentSchool(sch);
@@ -115,10 +148,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
 
-    if (isSupabaseConfigured) {
-      await tenantStore.syncFromSupabase();
-      setAllSchools(tenantStore.getSchools());
-    }
+    await tenantStore.syncFromSupabase();
+    setAllSchools(tenantStore.getSchools());
 
     // 1. Coba via Supabase Auth jika online & terkonfigurasi serta input berbentuk email
     if (isSupabaseConfigured && supabase && email.includes('@')) {
@@ -164,23 +195,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // 2. Autentikasi via Store Multi-Tenant (tersinkron dari Supabase & cache lokal)
+    // 2. Autentikasi via Store Multi-Tenant (tersinkron dari Server & Supabase + cache lokal)
     const profiles = tenantStore.getProfiles();
     const inputClean = email.trim().toLowerCase();
+    const passwordTrimmed = password.trim();
+    const matchesPassword = (stored?: string) =>
+      Boolean(stored) &&
+      (stored === password || (passwordTrimmed.length > 0 && stored!.trim() === passwordTrimmed));
 
     let found = profiles.find((p) => {
-      const isEmailMatch = p.email.toLowerCase() === inputClean;
-      const isIdMatch = p.id.toLowerCase() === inputClean;
-      const isNisnInEmail = p.role === 'student' && p.email.toLowerCase().startsWith(inputClean + '@');
-      const isPasswordValid = Boolean(p.password) && p.password === password;
-      return (isEmailMatch || isIdMatch || isNisnInEmail) && isPasswordValid;
+      const pEmail = (p.email || '').trim().toLowerCase();
+      const isEmailMatch = pEmail === inputClean;
+      const isIdMatch = (p.id || '').trim().toLowerCase() === inputClean;
+      const isNisnInEmail = p.role === 'student' && pEmail.startsWith(inputClean + '@');
+      return (isEmailMatch || isIdMatch || isNisnInEmail) && matchesPassword(p.password);
     });
+
+    // Jika input berupa NIP proktor dengan profil tertaut
+    if (!found) {
+      const allProctors = tenantStore.getProctors();
+      const matchedProctor = allProctors.find(
+        (pr) => pr.nip && pr.nip.trim().toLowerCase() === inputClean
+      );
+      if (matchedProctor?.user_id) {
+        const linkedProctor = profiles.find(
+          (p) => p.role === 'proctor' && p.id === matchedProctor.user_id
+        );
+        if (linkedProctor && matchesPassword(linkedProctor.password)) {
+          found = linkedProctor;
+        }
+      }
+    }
 
     // Jika input berupa NISN/NIS siswa dan siswa tersebut memiliki profil tertaut (user_id) dengan username berbeda
     if (!found) {
       const allStudents = tenantStore.getStudents();
       const matchedStudent = allStudents.find(
-        (st) => st.nisn.toLowerCase() === inputClean || (st.nis && st.nis.toLowerCase() === inputClean)
+        (st) =>
+          st.nisn.trim().toLowerCase() === inputClean ||
+          (st.nis && st.nis.trim().toLowerCase() === inputClean)
       );
 
       if (matchedStudent) {
@@ -189,15 +242,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             p.role === 'student' &&
             ((matchedStudent.user_id && p.id === matchedStudent.user_id) ||
               p.id === matchedStudent.id ||
-              p.email.toLowerCase() === matchedStudent.nisn.toLowerCase() ||
-              p.email.toLowerCase().startsWith(matchedStudent.nisn.toLowerCase() + '@'))
+              (p.email || '').trim().toLowerCase() === matchedStudent.nisn.trim().toLowerCase() ||
+              (p.email || '').trim().toLowerCase().startsWith(matchedStudent.nisn.trim().toLowerCase() + '@'))
         );
 
         if (linkedProfile) {
-          if (linkedProfile.password === password) {
+          if (matchesPassword(linkedProfile.password)) {
             found = linkedProfile;
           }
-        } else if (password === 'password123') {
+        } else if (passwordTrimmed === 'password123') {
           // Fallback untuk siswa lama yang belum dibuatkan akun khusus
           const studentSchool = tenantStore.getSchools().find((s) => s.id === matchedStudent.school_id);
           const studentUser: Profile & { role: UserRole; password?: string } = {
@@ -276,9 +329,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Login Khusus Siswa menggunakan NPSN Sekolah + NISN Siswa
   const loginStudent = async (schoolNpsn: string, nisn: string): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
-    if (isSupabaseConfigured) {
-      await tenantStore.syncFromSupabase();
-    }
+    await tenantStore.syncFromSupabase();
 
     const schools = tenantStore.getSchools();
     const school = schools.find((s) => s.npsn === schoolNpsn.trim());
@@ -331,13 +382,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
-  // Registrasi Otomatis Sekolah Baru (Sinkron ke Supabase + Cache Lokal)
+  // Registrasi Otomatis Sekolah Baru (Sinkron ke Server & Supabase + Cache Lokal)
   const registerSchool = async (data: RegisterSchoolData): Promise<{ success: boolean; error?: string; schoolId?: string }> => {
     setIsLoading(true);
 
-    if (isSupabaseConfigured) {
-      await tenantStore.syncFromSupabase();
-    }
+    await tenantStore.syncFromSupabase();
 
     // Validasi NPSN unik
     const schools = tenantStore.getSchools();
@@ -475,6 +524,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentSchool(newSchool);
     localStorage.setItem('edujian_active_session', JSON.stringify(newAdminProfile));
 
+    await flushServerSync();
     setIsLoading(false);
     return { success: true, schoolId: newSchoolId };
   };
@@ -513,12 +563,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Masukkan alamat email atau username yang terdaftar.' };
     }
 
-    if (isSupabaseConfigured) {
-      await tenantStore.syncFromSupabase();
-    }
+    await tenantStore.syncFromSupabase();
 
     const profiles = tenantStore.getProfiles();
-    const match = profiles.find((p) => p.email.toLowerCase() === cleanEmail.toLowerCase());
+    const match = profiles.find((p) => (p.email || '').trim().toLowerCase() === cleanEmail.toLowerCase());
     if (!match) {
       return { success: false, message: 'Alamat email / username tidak ditemukan dalam pangkalan data.' };
     }

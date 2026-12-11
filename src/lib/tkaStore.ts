@@ -1,3 +1,4 @@
+import { pushKeyToServer } from './serverSync';
 import {
   Announcement,
   HelpdeskTicket,
@@ -51,7 +52,9 @@ class TkaStore {
 
   private set<T>(key: string, val: T): void {
     try {
-      localStorage.setItem(`tka_${key}`, JSON.stringify(val));
+      const fullKey = `tka_${key}`;
+      localStorage.setItem(fullKey, JSON.stringify(val));
+      void pushKeyToServer(fullKey, val);
     } catch (e) {
       console.error(e);
     }

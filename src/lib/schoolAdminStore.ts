@@ -1,4 +1,5 @@
 import { generateUuid } from './supabase';
+import { pushKeyToServer } from './serverSync';
 
 export interface SchoolTeacher {
   id: string;
@@ -122,7 +123,9 @@ class SchoolAdminStore {
 
   private set<T>(key: string, val: T): void {
     try {
-      localStorage.setItem(`edujian_sa_${key}`, JSON.stringify(val));
+      const fullKey = `edujian_sa_${key}`;
+      localStorage.setItem(fullKey, JSON.stringify(val));
+      void pushKeyToServer(fullKey, val);
     } catch (e) {
       console.error('Failed saving schoolAdminStore:', e);
     }

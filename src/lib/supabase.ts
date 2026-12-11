@@ -24,6 +24,7 @@ import {
   AuditLog,
   SchoolStatus,
 } from '../types/database';
+import { pushKeyToServer, syncStoreWithServer } from './serverSync';
 
 // ============================================================================
 // 1. KONFIGURASI KREDENSIAL SUPABASE (ENV VITE_* / CLOUDFLARE / LOCAL OVERRIDE)
@@ -187,7 +188,9 @@ class MultiTenantStore {
 
   private set<T>(key: string, value: T): void {
     try {
-      localStorage.setItem(`edujian_${key}`, JSON.stringify(value));
+      const fullKey = `edujian_${key}`;
+      localStorage.setItem(fullKey, JSON.stringify(value));
+      void pushKeyToServer(fullKey, value);
     } catch (e) {
       console.error('Storage full or error', e);
     }
@@ -299,10 +302,12 @@ class MultiTenantStore {
       });
   }
 
-  // Tarik seluruh data multi-tenant dari Supabase dan sinkronkan ke cache lokal
+  // Tarik seluruh data multi-tenant dari server sinkronisasi & Supabase ke cache lokal
   async syncFromSupabase(): Promise<{ ok: boolean; error?: string }> {
+    const serverRes = await syncStoreWithServer();
+
     if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, error: 'Supabase belum dikonfigurasi' };
+      return serverRes;
     }
 
     try {

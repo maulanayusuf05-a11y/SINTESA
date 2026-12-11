@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { tkaStore } from '../../../lib/tkaStore';
 import { tenantStore } from '../../../lib/supabase';
+import { pushBatchToServer, isSyncableLocalKey } from '../../../lib/serverSync';
 import { SystemSettingsConfig } from '../../../types/tka';
 import { TkaAiPolicyView } from './TkaAiPolicyView';
 import {
@@ -126,11 +127,18 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
         return;
       }
       let restoredKeys = 0;
+      const syncEntries: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(dataMap)) {
         if (k.startsWith('edujian_') || k.startsWith('tka_')) {
           localStorage.setItem(k, JSON.stringify(v));
+          if (isSyncableLocalKey(k)) {
+            syncEntries[k] = v;
+          }
           restoredKeys++;
         }
+      }
+      if (Object.keys(syncEntries).length > 0) {
+        await pushBatchToServer(syncEntries, false);
       }
       showToast(`Berhasil memulihkan ${restoredKeys} koleksi data. Muat ulang halaman bila perlu.`);
     } catch (err: any) {

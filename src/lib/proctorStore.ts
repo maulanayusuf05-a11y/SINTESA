@@ -1,4 +1,5 @@
 import { generateUuid } from './supabase';
+import { pushKeyToServer } from './serverSync';
 
 export interface ResetLoginRequest {
   id: string;
@@ -62,7 +63,9 @@ class ProctorStore {
 
   private set<T>(key: string, val: T): void {
     try {
-      localStorage.setItem(`edujian_proctor_${key}`, JSON.stringify(val));
+      const fullKey = `edujian_proctor_${key}`;
+      localStorage.setItem(fullKey, JSON.stringify(val));
+      void pushKeyToServer(fullKey, val);
     } catch (e) {
       console.error('Failed saving proctorStore:', e);
     }

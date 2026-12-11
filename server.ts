@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -266,6 +267,71 @@ function handleApiError(res: express.Response, err: any) {
   return res.status(status >= 400 && status < 600 ? status : 500).json({ error: rawMessage });
 }
 
+// ============================================================================
+// CROSS-DEVICE PERSISTENT STORE (Disk-backed JSON untuk sinkronisasi multi-browser)
+// ============================================================================
+const DATA_DIR = path.resolve(__dirname, '.data');
+const STORE_FILE = path.join(DATA_DIR, 'sintesa-store.json');
+const SYNC_KEY_REGEX = /^(edujian|tka)_[a-zA-Z0-9_]+$/;
+const SYNC_EXCLUDED_KEYS = new Set([
+  'edujian_active_session',
+  'edujian_supabase_custom_config',
+]);
+
+function isValidSyncKey(key: unknown): key is string {
+  if (typeof key !== 'string' || key.length === 0 || key.length > 120) return false;
+  if (SYNC_EXCLUDED_KEYS.has(key) || key.startsWith('edujian_classes_emptied_')) return false;
+  return SYNC_KEY_REGEX.test(key);
+}
+
+interface ServerStoreState {
+  collections: Record<string, unknown>;
+  updatedAt: string;
+}
+
+function loadStoreFromDisk(): ServerStoreState {
+  try {
+    if (fs.existsSync(STORE_FILE)) {
+      const raw = fs.readFileSync(STORE_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.collections === 'object' && parsed.collections !== null) {
+        const cleanCollections: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(parsed.collections)) {
+          if (isValidSyncKey(k)) {
+            cleanCollections[k] = v;
+          }
+        }
+        return {
+          collections: cleanCollections,
+          updatedAt:
+            typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[Sync Store] Gagal memuat store dari disk, memulai baru:', err);
+  }
+  return { collections: {}, updatedAt: new Date().toISOString() };
+}
+
+const serverStore: ServerStoreState = loadStoreFromDisk();
+let storeWriteChain: Promise<void> = Promise.resolve();
+
+function persistStoreToDisk(): Promise<void> {
+  const snapshot = JSON.stringify(serverStore);
+  storeWriteChain = storeWriteChain
+    .then(async () => {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      const tmpFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
+      await fs.promises.rename(tmpFile, STORE_FILE);
+    })
+    .catch((err) => {
+      console.error('[Sync Store] Gagal menulis store ke disk:', err);
+    });
+  return storeWriteChain;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
@@ -285,6 +351,80 @@ async function startServer() {
         workers_ai: { configured: workersAiOk, model: DEFAULT_WORKERS_AI_MODEL },
       },
     });
+  });
+
+  app.get('/api/sync/snapshot', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      collections: serverStore.collections,
+      updatedAt: serverStore.updatedAt,
+    });
+  });
+
+  app.post('/api/sync/set', async (req, res) => {
+    try {
+      const { key, value } = req.body || {};
+      if (!isValidSyncKey(key)) {
+        return res.status(400).json({ ok: false, error: 'Kunci sinkronisasi tidak valid.' });
+      }
+      if (value === undefined) {
+        return res.status(400).json({ ok: false, error: 'Nilai data wajib dikirim.' });
+      }
+      serverStore.collections[key] = value;
+      serverStore.updatedAt = new Date().toISOString();
+      await persistStoreToDisk();
+      return res.json({ ok: true, key, updatedAt: serverStore.updatedAt });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || 'Gagal menyimpan data.' });
+    }
+  });
+
+  app.post('/api/sync/batch', async (req, res) => {
+    try {
+      const { entries, onlyIfMissing = false } = req.body || {};
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+        return res.status(400).json({ ok: false, error: 'Format entries tidak valid.' });
+      }
+
+      const updatedKeys: string[] = [];
+      for (const [k, v] of Object.entries(entries)) {
+        if (!isValidSyncKey(k) || v === undefined) continue;
+        if (onlyIfMissing) {
+          const existing = serverStore.collections[k];
+          const existingEmpty =
+            existing === undefined ||
+            (Array.isArray(existing) && existing.length === 0) ||
+            (typeof existing === 'object' &&
+              existing !== null &&
+              !Array.isArray(existing) &&
+              Object.keys(existing).length === 0);
+          const incomingNonEmpty =
+            (Array.isArray(v) && v.length > 0) ||
+            (typeof v === 'object' &&
+              v !== null &&
+              !Array.isArray(v) &&
+              Object.keys(v).length > 0);
+          if (!existingEmpty || !incomingNonEmpty) continue;
+        }
+        serverStore.collections[k] = v;
+        updatedKeys.push(k);
+      }
+
+      if (updatedKeys.length > 0) {
+        serverStore.updatedAt = new Date().toISOString();
+        await persistStoreToDisk();
+      }
+
+      return res.json({
+        ok: true,
+        updatedKeys,
+        collections: serverStore.collections,
+        updatedAt: serverStore.updatedAt,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || 'Gagal sinkronisasi batch.' });
+    }
   });
 
   app.post('/api/ai/generate-questions', async (req, res) => {
