@@ -26,11 +26,13 @@ import {
 interface TkaPengaturanSistemViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = ({
   subTab = 'identitas_aplikasi',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'konfigurasi_umum') return 'konfigurasi_umum';
@@ -242,72 +244,74 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
       )}
 
       {/* Header & Subtabs */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Pengaturan Sistem</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Identitas aplikasi, konfigurasi umum, kontrol layanan AI, pencadangan data, dan notifikasi.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Pengaturan Sistem</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Identitas aplikasi, konfigurasi umum, kontrol layanan AI, pencadangan data, dan notifikasi.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-          <button
-            onClick={() => handleTabChange('identitas_aplikasi')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'identitas_aplikasi'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5" />
-            <span>Identitas Aplikasi</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('konfigurasi_umum')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'konfigurasi_umum'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Konfigurasi Umum</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('kontrol_ai')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'kontrol_ai'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Kontrol Layanan AI</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('penyimpanan_backup')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'penyimpanan_backup'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <HardDrive className="w-3.5 h-3.5" />
-            <span>Penyimpanan & Backup</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('notifikasi_sistem')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'notifikasi_sistem'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>Notifikasi Sistem</span>
-          </button>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <button
+              onClick={() => handleTabChange('identitas_aplikasi')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'identitas_aplikasi'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Identitas Aplikasi</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('konfigurasi_umum')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'konfigurasi_umum'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Konfigurasi Umum</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('kontrol_ai')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'kontrol_ai'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Kontrol Layanan AI</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('penyimpanan_backup')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'penyimpanan_backup'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>Penyimpanan & Backup</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('notifikasi_sistem')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'notifikasi_sistem'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Notifikasi Sistem</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: IDENTITAS APLIKASI */}
       {activeSubTab === 'identitas_aplikasi' && (

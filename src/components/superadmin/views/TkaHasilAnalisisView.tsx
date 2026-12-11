@@ -14,11 +14,13 @@ import {
 interface TkaHasilAnalisisViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaHasilAnalisisView: React.FC<TkaHasilAnalisisViewProps> = ({
   subTab = 'rekapitulasi_hasil',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'analisis_nilai') return 'analisis_nilai';
@@ -181,50 +183,52 @@ export const TkaHasilAnalisisView: React.FC<TkaHasilAnalisisViewProps> = ({
       )}
 
       {/* Header & Subtabs */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Hasil dan Analisis</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Rekapitulasi hasil ujian, statistik capaian nilai, dan analisis kualitas butir soal.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Hasil dan Analisis</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Rekapitulasi hasil ujian, statistik capaian nilai, dan analisis kualitas butir soal.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-          <button
-            onClick={() => handleTabChange('rekapitulasi_hasil')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'rekapitulasi_hasil'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Rekapitulasi Hasil</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('analisis_nilai')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'analisis_nilai'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Analisis Nilai</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('analisis_butir_soal')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'analisis_butir_soal'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>Analisis Butir Soal</span>
-          </button>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <button
+              onClick={() => handleTabChange('rekapitulasi_hasil')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'rekapitulasi_hasil'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Rekapitulasi Hasil</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('analisis_nilai')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'analisis_nilai'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Analisis Nilai</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('analisis_butir_soal')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'analisis_butir_soal'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              <span>Analisis Butir Soal</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: REKAPITULASI HASIL */}
       {activeSubTab === 'rekapitulasi_hasil' && <TkaRekapLaporanView subTab="kehadiran" />}

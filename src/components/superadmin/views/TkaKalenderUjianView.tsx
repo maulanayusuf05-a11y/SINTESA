@@ -18,11 +18,13 @@ import {
 interface TkaKalenderUjianViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaKalenderUjianView: React.FC<TkaKalenderUjianViewProps> = ({
   subTab = 'periode_ujian',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'kalender_akademik') return 'kalender_akademik';
@@ -137,39 +139,41 @@ export const TkaKalenderUjianView: React.FC<TkaKalenderUjianViewProps> = ({
       )}
 
       {/* Header & Subtab Navigation */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Kalender Ujian</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Penjadwalan periode pelaksanaan ujian dan kalender akademik asesmen nasional.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Kalender Ujian</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Penjadwalan periode pelaksanaan ujian dan kalender akademik asesmen nasional.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-          <button
-            onClick={() => handleTabChange('periode_ujian')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'periode_ujian'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <CalendarRange className="w-3.5 h-3.5" />
-            <span>Periode Ujian</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('kalender_akademik')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'kalender_akademik'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <CalendarIcon className="w-3.5 h-3.5" />
-            <span>Kalender Akademik Ujian</span>
-          </button>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              onClick={() => handleTabChange('periode_ujian')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'periode_ujian'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>Periode Ujian</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('kalender_akademik')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'kalender_akademik'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarIcon className="w-3.5 h-3.5" />
+              <span>Kalender Akademik Ujian</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: PERIODE UJIAN */}
       {activeSubTab === 'periode_ujian' && (

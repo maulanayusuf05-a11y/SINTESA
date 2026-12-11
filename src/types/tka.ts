@@ -166,8 +166,21 @@ export interface QuestionCategoryItem {
   created_at: string;
 }
 
+export interface CentralQuestionPackage {
+  id: string;
+  title: string;
+  subject_code: string;
+  subject_name: string;
+  grade_level: number;
+  description?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface CentralQuestionItem {
   id: string;
+  package_id?: string;
   subject_code: string;
   subject_name: string;
   category_id: string;
@@ -181,6 +194,57 @@ export interface CentralQuestionItem {
   explanation?: string;
   is_published: boolean;
   created_at: string;
+}
+
+export interface CentralExamSchoolPublication {
+  school_id: string;
+  school_name: string;
+  npsn: string;
+  bank_id: string;
+  exam_id: string;
+  question_count: number;
+  published_at: string;
+}
+
+export interface CentralExamPackage {
+  id: string;
+  title: string;
+  question_package_id: string;
+  question_package_title: string;
+  subject_code: string;
+  subject_name: string;
+  grade_level: number;
+  exam_type_id?: string;
+  exam_type_name?: string;
+  duration_minutes: number;
+  passing_grade: number;
+  randomize_questions: boolean;
+  randomize_options: boolean;
+  require_token: boolean;
+  show_result_to_student: boolean;
+  strict_fullscreen: boolean;
+  max_violations: number;
+  start_date: string;
+  end_date: string;
+  start_time: string;
+  end_time: string;
+  status: 'draft' | 'published' | 'closed';
+  published_schools: CentralExamSchoolPublication[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentralExamSchoolRule {
+  exam_id: string;
+  central_exam_id: string;
+  central_package_id: string;
+  school_id: string;
+  exam_type_name?: string;
+  show_result_to_student: boolean;
+  strict_fullscreen: boolean;
+  max_violations: number;
+  require_token: boolean;
+  published_at: string;
 }
 
 export interface AcademicCalendarEvent {

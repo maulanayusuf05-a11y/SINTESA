@@ -45,12 +45,14 @@ interface TkaDataMasterViewProps {
   subTab?: string;
   standaloneSection?: 'manajemen_pengguna';
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
   subTab = 'data_sekolah',
   standaloneSection,
   onNavigate,
+  hideTopBar = false,
 }) => {
   // Normalize subTab
   const getNormalizedSubTab = (tab?: string) => {
@@ -630,75 +632,77 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       )}
 
       {/* Top Header & Subtab Bar */}
-      <div className="bg-white p-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span className="w-2.5 h-6 bg-blue-600 rounded-full inline-block"></span>
-            {standaloneSection === 'manajemen_pengguna'
-              ? 'Manajemen Pengguna SINTESA'
-              : 'Manajemen Sekolah Nasional SINTESA'}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {standaloneSection === 'manajemen_pengguna'
-              ? 'Pengelolaan akun Admin Sekolah, Pengawas/Proktor, dan Peserta Ujian per satuan pendidikan'
-              : 'Pangkalan data terpadu satuan pendidikan, peserta asesmen, dan mata pelajaran'}
-          </p>
+      {!hideTopBar && (
+        <div className="bg-white p-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+              <span className="w-2.5 h-6 bg-blue-600 rounded-full inline-block"></span>
+              {standaloneSection === 'manajemen_pengguna'
+                ? 'Manajemen Pengguna SINTESA'
+                : 'Manajemen Sekolah Nasional SINTESA'}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {standaloneSection === 'manajemen_pengguna'
+                ? 'Pengelolaan akun Admin Sekolah, Pengawas/Proktor, dan Peserta Ujian per satuan pendidikan'
+                : 'Pangkalan data terpadu satuan pendidikan, peserta asesmen, dan mata pelajaran'}
+            </p>
+          </div>
+
+          {/* Submenu Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 bg-slate-100/80 rounded-xl border border-slate-200/60">
+            {standaloneSection === 'manajemen_pengguna' ? (
+              <button
+                onClick={() => handleSubTabChange('data_pengguna')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap bg-blue-600 text-white shadow-xs"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Data Pengguna ({totalUsersCount})</span>
+              </button>
+            ) : (
+              <>
+                {/* Submenu 1: Data Sekolah */}
+                <button
+                  onClick={() => handleSubTabChange('data_sekolah')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                    activeSubTab === 'data_sekolah'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Data Sekolah ({schools.length})</span>
+                </button>
+
+                {/* Submenu 2: Data Peserta */}
+                <button
+                  onClick={() => handleSubTabChange('data_peserta')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                    activeSubTab === 'data_peserta'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Data Peserta ({students.length})</span>
+                </button>
+
+                {/* Secondary Subtabs: Mata Pelajaran */}
+                <button
+                  onClick={() => handleSubTabChange('subjects')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                    activeSubTab === 'subjects'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Mapel</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
-
-        {/* Submenu Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 bg-slate-100/80 rounded-xl border border-slate-200/60">
-          {standaloneSection === 'manajemen_pengguna' ? (
-            <button
-              onClick={() => handleSubTabChange('data_pengguna')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap bg-blue-600 text-white shadow-xs"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>Data Pengguna ({totalUsersCount})</span>
-            </button>
-          ) : (
-            <>
-              {/* Submenu 1: Data Sekolah */}
-              <button
-                onClick={() => handleSubTabChange('data_sekolah')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-                  activeSubTab === 'data_sekolah'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span>Data Sekolah ({schools.length})</span>
-              </button>
-
-              {/* Submenu 2: Data Peserta */}
-              <button
-                onClick={() => handleSubTabChange('data_peserta')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-                  activeSubTab === 'data_peserta'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Data Peserta ({students.length})</span>
-              </button>
-
-              {/* Secondary Subtabs: Mata Pelajaran */}
-              <button
-                onClick={() => handleSubTabChange('subjects')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
-                  activeSubTab === 'subjects'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Mapel</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* =========================================================================
           VIEW 1: DATA SEKOLAH (Sekolah yang Terdaftar)

@@ -16,11 +16,13 @@ import {
 interface TkaKeamananSistemViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaKeamananSistemView: React.FC<TkaKeamananSistemViewProps> = ({
   subTab = 'kebijakan_keamanan',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'riwayat_insiden') return 'riwayat_insiden';
@@ -142,50 +144,52 @@ export const TkaKeamananSistemView: React.FC<TkaKeamananSistemViewProps> = ({
       )}
 
       {/* Header & Subtabs */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Keamanan Sistem</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pengaturan kebijakan proteksi ujian, pencatatan insiden, dan isolasi multi-tenant.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Keamanan Sistem</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pengaturan kebijakan proteksi ujian, pencatatan insiden, dan isolasi multi-tenant.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-          <button
-            onClick={() => handleTabChange('kebijakan_keamanan')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'kebijakan_keamanan'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>Kebijakan Keamanan</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('riwayat_insiden')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'riwayat_insiden'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Riwayat Insiden</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('keamanan_multitenant')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'keamanan_multitenant'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Keamanan Multi-Tenant</span>
-          </button>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <button
+              onClick={() => handleTabChange('kebijakan_keamanan')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'kebijakan_keamanan'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Kebijakan Keamanan</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('riwayat_insiden')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'riwayat_insiden'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Riwayat Insiden</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('keamanan_multitenant')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'keamanan_multitenant'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Keamanan Multi-Tenant</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: KEBIJAKAN KEAMANAN */}
       {activeSubTab === 'kebijakan_keamanan' && (

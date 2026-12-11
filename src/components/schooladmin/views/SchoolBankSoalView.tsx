@@ -1469,12 +1469,25 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                     const bank = banks.find((b) => b.id === ex.question_bank_id);
                     const qCount = tenantStore.getQuestions(ex.question_bank_id, schoolId).length;
                     const activeToken = tokens.find((t) => t.exam_id === ex.id && t.is_active);
+                    const centralRule = tkaStore.getExamRuleByExamId(ex.id);
                     return (
                       <tr key={ex.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-3">
-                          <div className="font-bold text-slate-900">{ex.title}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900">{ex.title}</span>
+                            {centralRule && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                Paket Pusat
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-slate-500">
                             Bank: {bank?.title || '-'} ({qCount} soal)
+                            {centralRule && (
+                              <span className="ml-1.5 text-indigo-600">
+                                • {centralRule.show_result_to_student ? 'Nilai tampil setelah selesai' : 'Hanya status selesai'}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-3">Kelas {ex.grade_level}</td>
@@ -2493,6 +2506,11 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSaveExam} className="space-y-3 text-xs">
+              {editingExam && tkaStore.getExamRuleByExamId(editingExam.id) && (
+                <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-[11px] text-indigo-800">
+                  <strong>Paket Ujian dari Pusat:</strong> Anda dapat mengubah Durasi, KKM, Status, dan acak soal khusus untuk sekolah Anda tanpa mengubah butir soal pusat.
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Judul Paket Ujian *</label>
                 <input

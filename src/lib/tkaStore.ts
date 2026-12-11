@@ -1,4 +1,7 @@
 import { deleteSchoolCollectionsFromSupabase, pushKeyToServer } from './serverSync';
+import { tenantStore, generateUuid } from './supabase';
+import { schoolAdminStore } from './schoolAdminStore';
+import { Question, QuestionBank, Exam, Subject } from '../types/database';
 import {
   Announcement,
   HelpdeskTicket,
@@ -14,7 +17,11 @@ import {
   AiSchoolOverride,
   AiSchoolUsageRecord,
   QuestionCategoryItem,
+  CentralQuestionPackage,
   CentralQuestionItem,
+  CentralExamPackage,
+  CentralExamSchoolPublication,
+  CentralExamSchoolRule,
   AcademicCalendarEvent,
   SecurityPolicyConfig,
   SecurityIncidentItem,
@@ -551,8 +558,36 @@ class TkaStore {
   }
 
   // =========================================================================
-  // BANK SOAL PUSAT: KATEGORI SOAL & KUMPULAN SOAL
+  // BANK SOAL PUSAT: PAKET SOAL, KATEGORI SOAL & KUMPULAN SOAL
   // =========================================================================
+  getCentralQuestionPackages(): CentralQuestionPackage[] {
+    return this.get<CentralQuestionPackage[]>('central_question_packages', []);
+  }
+
+  saveCentralQuestionPackage(pkg: CentralQuestionPackage): CentralQuestionPackage[] {
+    const list = this.getCentralQuestionPackages();
+    const idx = list.findIndex((p) => p.id === pkg.id);
+    const updated: CentralQuestionPackage = {
+      ...pkg,
+      updated_at: new Date().toISOString(),
+    };
+    if (idx >= 0) list[idx] = updated;
+    else list.unshift(updated);
+    this.set('central_question_packages', list);
+    return list;
+  }
+
+  deleteCentralQuestionPackage(packageId: string): {
+    packages: CentralQuestionPackage[];
+    questions: CentralQuestionItem[];
+  } {
+    const packages = this.getCentralQuestionPackages().filter((p) => p.id !== packageId);
+    this.set('central_question_packages', packages);
+    const questions = this.getCentralQuestions().filter((q) => q.package_id !== packageId);
+    this.set('central_questions', questions);
+    return { packages, questions };
+  }
+
   getQuestionCategories(): QuestionCategoryItem[] {
     const def: QuestionCategoryItem[] = [
       {
@@ -601,8 +636,10 @@ class TkaStore {
     return filtered;
   }
 
-  getCentralQuestions(): CentralQuestionItem[] {
-    return this.get<CentralQuestionItem[]>('central_questions', []);
+  getCentralQuestions(packageId?: string): CentralQuestionItem[] {
+    const all = this.get<CentralQuestionItem[]>('central_questions', []);
+    if (!packageId) return all;
+    return all.filter((q) => q.package_id === packageId);
   }
 
   saveCentralQuestion(item: CentralQuestionItem): CentralQuestionItem[] {
@@ -614,10 +651,279 @@ class TkaStore {
     return list;
   }
 
+  saveCentralQuestionsBatch(items: CentralQuestionItem[]): CentralQuestionItem[] {
+    const list = this.getCentralQuestions();
+    const byId = new Map<string, CentralQuestionItem>(list.map((q) => [q.id, q]));
+    items.forEach((item) => byId.set(item.id, item));
+    const merged = Array.from(byId.values());
+    this.set('central_questions', merged);
+    return merged;
+  }
+
   deleteCentralQuestion(id: string): CentralQuestionItem[] {
     const filtered = this.getCentralQuestions().filter((q) => q.id !== id);
     this.set('central_questions', filtered);
     return filtered;
+  }
+
+  // =========================================================================
+  // PAKET UJIAN PUSAT & DISTRIBUSI KE SEKOLAH
+  // =========================================================================
+  getCentralExams(): CentralExamPackage[] {
+    return this.get<CentralExamPackage[]>('central_exams', []);
+  }
+
+  saveCentralExam(pkg: CentralExamPackage): CentralExamPackage[] {
+    const list = this.getCentralExams();
+    const idx = list.findIndex((e) => e.id === pkg.id);
+    const updated: CentralExamPackage = {
+      ...pkg,
+      updated_at: new Date().toISOString(),
+    };
+    if (idx >= 0) list[idx] = updated;
+    else list.unshift(updated);
+    this.set('central_exams', list);
+    return list;
+  }
+
+  deleteCentralExam(id: string): CentralExamPackage[] {
+    const filtered = this.getCentralExams().filter((e) => e.id !== id);
+    this.set('central_exams', filtered);
+    return filtered;
+  }
+
+  getCentralExamRules(): Record<string, CentralExamSchoolRule> {
+    return this.get<Record<string, CentralExamSchoolRule>>('central_exam_rules', {});
+  }
+
+  getExamRuleByExamId(examId?: string | null): CentralExamSchoolRule | null {
+    if (!examId) return null;
+    const map = this.getCentralExamRules();
+    return map[examId] || null;
+  }
+
+  saveCentralExamRule(rule: CentralExamSchoolRule): void {
+    const map = this.getCentralExamRules();
+    map[rule.exam_id] = rule;
+    this.set('central_exam_rules', map);
+  }
+
+  publishCentralExamToSchools(params: {
+    centralExamId: string;
+    schoolIds: string[];
+    publishedByUserId?: string;
+    publishedByEmail?: string;
+  }): { ok: boolean; error?: string; publishedCount: number; updatedExam?: CentralExamPackage } {
+    const centralExam = this.getCentralExams().find((e) => e.id === params.centralExamId);
+    if (!centralExam) {
+      return { ok: false, error: 'Paket ujian pusat tidak ditemukan.', publishedCount: 0 };
+    }
+
+    const qPackage = this.getCentralQuestionPackages().find(
+      (p) => p.id === centralExam.question_package_id
+    );
+    const sourceQuestions = this.getCentralQuestions(centralExam.question_package_id);
+    if (sourceQuestions.length === 0) {
+      return {
+        ok: false,
+        error: 'Paket soal masih kosong. Tambahkan minimal 1 butir soal sebelum menerbitkan ke sekolah.',
+        publishedCount: 0,
+      };
+    }
+
+    const now = new Date().toISOString();
+    const existingPubs = [...(centralExam.published_schools || [])];
+    const pubBySchool = new Map<string, CentralExamSchoolPublication>(
+      existingPubs.map((p) => [p.school_id, p])
+    );
+
+    let publishedCount = 0;
+
+    for (const schoolId of params.schoolIds) {
+      const school = tenantStore.getSchoolById(schoolId);
+      if (!school) continue;
+
+      // 1. Pastikan Mata Pelajaran tersedia di sekolah target
+      const schoolSubjects = tenantStore.getSubjects(schoolId);
+      let targetSubject: Subject | undefined = schoolSubjects.find(
+        (s) =>
+          s.code.toUpperCase() === centralExam.subject_code.toUpperCase() ||
+          s.name.toLowerCase() === centralExam.subject_name.toLowerCase()
+      );
+      if (!targetSubject) {
+        targetSubject = {
+          id: generateUuid(),
+          school_id: schoolId,
+          code: centralExam.subject_code || 'UMUM',
+          name: centralExam.subject_name || 'Umum',
+          grade_level: centralExam.grade_level || 6,
+          created_at: now,
+        };
+        tenantStore.addSubject(targetSubject);
+      }
+
+      const prevPub = pubBySchool.get(schoolId);
+      const existingSchoolBank = prevPub
+        ? tenantStore.getQuestionBanks(schoolId).find((b) => b.id === prevPub.bank_id)
+        : undefined;
+      const bankId = existingSchoolBank?.id || generateUuid();
+
+      // 2. Buat / perbarui Bank Soal di sekolah target
+      const bankRecord: QuestionBank = {
+        id: bankId,
+        school_id: schoolId,
+        subject_id: targetSubject.id,
+        subject_name: targetSubject.name,
+        title: qPackage?.title || centralExam.question_package_title || centralExam.title,
+        grade_level: centralExam.grade_level,
+        description: `[Paket Pusat] ${qPackage?.description || centralExam.exam_type_name || 'Asesmen Pusat SINTESA'}`,
+        created_by: params.publishedByUserId || '',
+        total_questions: sourceQuestions.length,
+        created_at: existingSchoolBank?.created_at || now,
+        updated_at: now,
+      };
+      tenantStore.saveQuestionBank(bankRecord);
+
+      // 3. Salin seluruh butir soal paket pusat ke Bank Soal sekolah target
+      if (existingSchoolBank) {
+        const oldQuestions = tenantStore.getQuestions(bankId, schoolId);
+        oldQuestions.forEach((oldQ) => tenantStore.deleteQuestion(oldQ.id));
+      }
+
+      const convertedQuestions: Question[] = sourceQuestions.map((sq, idx) => {
+        const newQId = generateUuid();
+        return {
+          id: newQId,
+          bank_id: bankId,
+          school_id: schoolId,
+          question_number: idx + 1,
+          type: sq.type,
+          prompt: sq.prompt,
+          score_weight: sq.type === 'pg_tunggal' ? 1 : 2,
+          explanation: sq.explanation,
+          options:
+            sq.type === 'pg_kategori'
+              ? []
+              : (sq.options || []).map((o) => ({
+                  id: generateUuid(),
+                  question_id: newQId,
+                  option_key: o.key,
+                  option_text: o.text,
+                  is_correct: Boolean(o.is_correct),
+                })),
+          category_labels: sq.type === 'pg_kategori' ? sq.category_labels : undefined,
+          category_statements:
+            sq.type === 'pg_kategori'
+              ? (sq.category_statements || []).map((st) => ({
+                  id: st.id || generateUuid(),
+                  text: st.text,
+                  correct_category: st.correct_category,
+                }))
+              : undefined,
+          complex_scoring: sq.type === 'pg_kompleks' ? 'partial' : undefined,
+          created_at: now,
+          updated_at: now,
+        };
+      });
+      tenantStore.saveQuestionsBatch(bankId, convertedQuestions);
+
+      // 4. Buat / perbarui Paket Ujian (Exam) di sekolah target
+      //    Hormati durasi & status yang mungkin sudah disesuaikan Admin Sekolah sebelumnya
+      const existingSchoolExam = prevPub
+        ? tenantStore.getExams(schoolId).find((ex) => ex.id === prevPub.exam_id)
+        : undefined;
+      const examId = existingSchoolExam?.id || generateUuid();
+
+      const examRecord: Exam = {
+        id: examId,
+        school_id: schoolId,
+        subject_id: targetSubject.id,
+        subject_name: targetSubject.name,
+        question_bank_id: bankId,
+        title: centralExam.title,
+        grade_level: centralExam.grade_level,
+        duration_minutes: existingSchoolExam
+          ? existingSchoolExam.duration_minutes
+          : centralExam.duration_minutes,
+        passing_grade: centralExam.passing_grade,
+        status: existingSchoolExam ? existingSchoolExam.status : 'ongoing',
+        randomize_questions: centralExam.randomize_questions,
+        randomize_options: centralExam.randomize_options,
+        created_by: params.publishedByUserId || '',
+        created_at: existingSchoolExam?.created_at || now,
+      };
+      tenantStore.saveExam(examRecord);
+
+      // 5. Buat Jadwal Ujian awal di sekolah (hanya jika sekolah belum membuat jadwal khusus untuk exam ini)
+      const existingSchedules = schoolAdminStore
+        .getExamSchedules(schoolId)
+        .filter((sc) => sc.exam_id === examId);
+      if (existingSchedules.length === 0) {
+        schoolAdminStore.saveExamSchedule({
+          school_id: schoolId,
+          exam_id: examId,
+          exam_title: examRecord.title,
+          subject_name: targetSubject.name,
+          grade_level: centralExam.grade_level,
+          exam_date: centralExam.start_date || now.slice(0, 10),
+          start_time: centralExam.start_time || '07:30',
+          end_time: centralExam.end_time || '09:30',
+          class_ids: [],
+          notes: `Paket Ujian Pusat${centralExam.exam_type_name ? ` (${centralExam.exam_type_name})` : ''} — Jadwal & durasi dapat disesuaikan oleh Admin Sekolah.`,
+          is_active: true,
+        });
+      }
+
+      // 6. Simpan aturan pusat per examId (strict_fullscreen, show_result_to_student, require_token)
+      this.saveCentralExamRule({
+        exam_id: examId,
+        central_exam_id: centralExam.id,
+        central_package_id: centralExam.question_package_id,
+        school_id: schoolId,
+        exam_type_name: centralExam.exam_type_name,
+        show_result_to_student: centralExam.show_result_to_student,
+        strict_fullscreen: centralExam.strict_fullscreen,
+        max_violations: centralExam.max_violations,
+        require_token: centralExam.require_token,
+        published_at: now,
+      });
+
+      pubBySchool.set(schoolId, {
+        school_id: schoolId,
+        school_name: school.name,
+        npsn: school.npsn,
+        bank_id: bankId,
+        exam_id: examId,
+        question_count: convertedQuestions.length,
+        published_at: now,
+      });
+      publishedCount += 1;
+    }
+
+    const updatedExam: CentralExamPackage = {
+      ...centralExam,
+      status: 'published',
+      published_schools: Array.from(pubBySchool.values()),
+      updated_at: now,
+    };
+    this.saveCentralExam(updatedExam);
+
+    tenantStore.addAuditLog({
+      school_id: null,
+      user_id: params.publishedByUserId || '20000000-0000-4000-8000-000000000001',
+      user_role: 'super_admin',
+      user_email: params.publishedByEmail || 'admin@kemdikbud.edujian.id',
+      action: 'PUBLISH_CENTRAL_EXAM',
+      entity_type: 'CENTRAL_EXAM',
+      entity_id: centralExam.id,
+      details: {
+        title: centralExam.title,
+        published_schools_count: publishedCount,
+        question_count: sourceQuestions.length,
+      },
+    });
+
+    return { ok: true, publishedCount, updatedExam };
   }
 
   // =========================================================================

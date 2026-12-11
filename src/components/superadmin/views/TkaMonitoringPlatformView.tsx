@@ -16,11 +16,13 @@ import {
 interface TkaMonitoringPlatformViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 export const TkaMonitoringPlatformView: React.FC<TkaMonitoringPlatformViewProps> = ({
   subTab = 'monitoring_sekolah',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'monitoring_ujian') return 'monitoring_ujian';
@@ -117,48 +119,50 @@ export const TkaMonitoringPlatformView: React.FC<TkaMonitoringPlatformViewProps>
       )}
 
       {/* Header & Subtabs */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Monitoring Platform</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pemantauan kesiapan sekolah penyelenggara dan jalannya sesi ujian secara langsung.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Monitoring Platform</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pemantauan kesiapan sekolah penyelenggara dan jalannya sesi ujian secara langsung.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                onClick={() => handleTabChange('monitoring_sekolah')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                  activeSubTab === 'monitoring_sekolah'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Monitoring Sekolah</span>
+              </button>
+              <button
+                onClick={() => handleTabChange('monitoring_ujian')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                  activeSubTab === 'monitoring_ujian'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>Monitoring Pelaksanaan Ujian</span>
+              </button>
+            </div>
             <button
-              onClick={() => handleTabChange('monitoring_sekolah')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-                activeSubTab === 'monitoring_sekolah'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={handleRefresh}
+              className="p-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-600"
+              title="Muat Ulang Data"
             >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Monitoring Sekolah</span>
-            </button>
-            <button
-              onClick={() => handleTabChange('monitoring_ujian')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-                activeSubTab === 'monitoring_ujian'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Radio className="w-3.5 h-3.5" />
-              <span>Monitoring Pelaksanaan Ujian</span>
+              <RefreshCw className="w-4 h-4" />
             </button>
           </div>
-          <button
-            onClick={handleRefresh}
-            className="p-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-600"
-            title="Muat Ulang Data"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: MONITORING SEKOLAH */}
       {activeSubTab === 'monitoring_sekolah' && (

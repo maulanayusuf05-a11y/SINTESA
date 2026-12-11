@@ -3,7 +3,11 @@ import { tenantStore, generateUuid } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
 import { readExamDocumentFile } from '../../../lib/documentParser';
 import { Subject, QuestionBank, Question, School } from '../../../types/database';
-import { QuestionCategoryItem, CentralQuestionItem } from '../../../types/tka';
+import {
+  QuestionCategoryItem,
+  CentralQuestionItem,
+  CentralQuestionPackage,
+} from '../../../types/tka';
 import {
   BookOpen,
   Tag,
@@ -23,6 +27,10 @@ import {
   Loader2,
   CheckSquare,
   RefreshCw,
+  FolderOpen,
+  ArrowLeft,
+  FileText,
+  PackagePlus,
 } from 'lucide-react';
 
 interface CentralAiDraftItem {
@@ -43,19 +51,31 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   workers_ai: 'Cloudflare Workers AI',
 };
 
+const SUBJECT_PRESETS = [
+  { code: 'BIN', name: 'Bahasa Indonesia' },
+  { code: 'MTK', name: 'Matematika' },
+  { code: 'IPAS', name: 'Ilmu Pengetahuan Alam & Sosial' },
+  { code: 'PKN', name: 'Pendidikan Pancasila' },
+  { code: 'BIG', name: 'Bahasa Inggris' },
+  { code: 'PAI', name: 'Pendidikan Agama' },
+  { code: 'NUM', name: 'Numerasi (AKM)' },
+  { code: 'LIT', name: 'Literasi Membaca (AKM)' },
+];
+
 interface TkaBankSoalPusatViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
 }
 
 export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
-  subTab = 'mata_pelajaran',
+  subTab = 'paket_soal',
   onNavigate,
 }) => {
   const normalizeSubTab = (tab?: string) => {
+    if (tab === 'mata_pelajaran') return 'mata_pelajaran';
     if (tab === 'kategori_soal') return 'kategori_soal';
     if (tab === 'kumpulan_soal') return 'kumpulan_soal';
-    return 'mata_pelajaran';
+    return 'paket_soal';
   };
 
   const [activeSubTab, setActiveSubTab] = useState<string>(normalizeSubTab(subTab));
@@ -66,6 +86,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
 
   const handleTabChange = (tab: string) => {
     setActiveSubTab(tab);
+    if (tab !== 'paket_soal') {
+      setSelectedPackage(null);
+    }
     if (onNavigate) onNavigate(tab);
   };
 
@@ -75,6 +98,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const [schoolQuestions] = useState<Question[]>(() => tenantStore.getQuestions());
   const [categories, setCategories] = useState<QuestionCategoryItem[]>(() =>
     tkaStore.getQuestionCategories()
+  );
+  const [questionPackages, setQuestionPackages] = useState<CentralQuestionPackage[]>(() =>
+    tkaStore.getCentralQuestionPackages()
   );
   const [centralQuestions, setCentralQuestions] = useState<CentralQuestionItem[]>(() =>
     tkaStore.getCentralQuestions()
@@ -87,7 +113,131 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   };
 
   // =========================================================================
-  // SUBTAB 1: MATA PELAJARAN
+  // SUBTAB 1 (UTAMA): PAKET SOAL PUSAT
+  // =========================================================================
+  const [selectedPackage, setSelectedPackage] = useState<CentralQuestionPackage | null>(null);
+  const [pkgSearch, setPkgSearch] = useState('');
+  const [showPkgModal, setShowPkgModal] = useState(false);
+  const [editingPkg, setEditingPkg] = useState<CentralQuestionPackage | null>(null);
+  const [pkgToDelete, setPkgToDelete] = useState<CentralQuestionPackage | null>(null);
+  const [pkgForm, setPkgForm] = useState({
+    title: '',
+    subject_code: 'BIN',
+    subject_name: 'Bahasa Indonesia',
+    grade_level: 6,
+    description: '',
+    is_active: true,
+  });
+
+  // Tarik soal lepas ke dalam paket aktif
+  const [showAttachLooseModal, setShowAttachLooseModal] = useState(false);
+  const [selectedLooseIds, setSelectedLooseIds] = useState<string[]>([]);
+
+  const openAddPackage = () => {
+    setEditingPkg(null);
+    setPkgForm({
+      title: '',
+      subject_code: 'BIN',
+      subject_name: 'Bahasa Indonesia',
+      grade_level: 6,
+      description: '',
+      is_active: true,
+    });
+    setShowPkgModal(true);
+  };
+
+  const openEditPackage = (pkg: CentralQuestionPackage) => {
+    setEditingPkg(pkg);
+    setPkgForm({
+      title: pkg.title,
+      subject_code: pkg.subject_code,
+      subject_name: pkg.subject_name,
+      grade_level: pkg.grade_level,
+      description: pkg.description || '',
+      is_active: pkg.is_active,
+    });
+    setShowPkgModal(true);
+  };
+
+  const handleSavePackage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pkgForm.title.trim() || !pkgForm.subject_name.trim()) return;
+    const now = new Date().toISOString();
+    const savedItem: CentralQuestionPackage = {
+      id: editingPkg ? editingPkg.id : `cpkg-${generateUuid().slice(0, 8)}`,
+      title: pkgForm.title.trim(),
+      subject_code: (pkgForm.subject_code.trim() || 'UMUM').toUpperCase(),
+      subject_name: pkgForm.subject_name.trim(),
+      grade_level: Number(pkgForm.grade_level) || 6,
+      description: pkgForm.description.trim() || undefined,
+      is_active: pkgForm.is_active,
+      created_at: editingPkg ? editingPkg.created_at : now,
+      updated_at: now,
+    };
+
+    const nextPackages = tkaStore.saveCentralQuestionPackage(savedItem);
+    setQuestionPackages(nextPackages);
+    if (selectedPackage?.id === savedItem.id) {
+      setSelectedPackage(savedItem);
+    }
+    setShowPkgModal(false);
+    showToast(
+      editingPkg
+        ? `Paket soal "${savedItem.title}" diperbarui.`
+        : `Paket soal "${savedItem.title}" dibuat. Silakan isi butir soalnya.`
+    );
+    if (!editingPkg) {
+      setSelectedPackage(savedItem);
+    }
+  };
+
+  const handleDeletePackage = () => {
+    if (!pkgToDelete) return;
+    const { packages: nextPackages, questions: nextQuestions } =
+      tkaStore.deleteCentralQuestionPackage(pkgToDelete.id);
+    setQuestionPackages(nextPackages);
+    setCentralQuestions(nextQuestions);
+    if (selectedPackage?.id === pkgToDelete.id) {
+      setSelectedPackage(null);
+    }
+    showToast(`Paket soal "${pkgToDelete.title}" dihapus.`);
+    setPkgToDelete(null);
+  };
+
+  const looseQuestions = centralQuestions.filter((q) => !q.package_id);
+
+  const handleAttachLooseQuestions = () => {
+    if (!selectedPackage || selectedLooseIds.length === 0) return;
+    let updatedList = centralQuestions;
+    for (const qId of selectedLooseIds) {
+      const target = centralQuestions.find((q) => q.id === qId);
+      if (target) {
+        updatedList = tkaStore.saveCentralQuestion({
+          ...target,
+          package_id: selectedPackage.id,
+          subject_code: selectedPackage.subject_code,
+          subject_name: selectedPackage.subject_name,
+          grade_level: selectedPackage.grade_level,
+        });
+      }
+    }
+    setCentralQuestions(updatedList);
+    setShowAttachLooseModal(false);
+    setSelectedLooseIds([]);
+    showToast(`${selectedLooseIds.length} butir soal ditambahkan ke "${selectedPackage.title}".`);
+  };
+
+  const filteredPackages = questionPackages.filter((p) => {
+    const q = pkgSearch.toLowerCase();
+    return (
+      p.title.toLowerCase().includes(q) ||
+      p.subject_name.toLowerCase().includes(q) ||
+      p.subject_code.toLowerCase().includes(q)
+    );
+  });
+
+  // =========================================================================
+  // SUBTAB: MATA PELAJARAN
   // =========================================================================
   const [subjectSearch, setSubjectSearch] = useState('');
   const [subjectSchoolFilter, setSubjectSchoolFilter] = useState('all');
@@ -97,7 +247,6 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const [newSubjGrade, setNewSubjGrade] = useState<number>(6);
   const [newSubjTargetSchool, setNewSubjTargetSchool] = useState<string>('all');
 
-  // Deduplicated national subject catalog + school breakdown
   const filteredSubjects = subjects.filter((sub) => {
     const matchSchool = subjectSchoolFilter === 'all' || sub.school_id === subjectSchoolFilter;
     const matchSearch =
@@ -149,7 +298,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   };
 
   // =========================================================================
-  // SUBTAB 2: KATEGORI SOAL
+  // SUBTAB: KATEGORI SOAL
   // =========================================================================
   const [catSearch, setCatSearch] = useState('');
   const [showCatModal, setShowCatModal] = useState(false);
@@ -218,13 +367,15 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   );
 
   // =========================================================================
-  // SUBTAB 3: KUMPULAN SOAL (Pusat + Pantau Sekolah)
+  // BUTIR SOAL (PAKET AKTIF + KUMPULAN SOAL)
   // =========================================================================
   const [poolSource, setPoolSource] = useState<'pusat' | 'sekolah'>('pusat');
   const [questionSearch, setQuestionSearch] = useState('');
   const [questionTypeFilter, setQuestionTypeFilter] = useState<string>('all');
   const [showAddQModal, setShowAddQModal] = useState(false);
+  const [editingCentralQ, setEditingCentralQ] = useState<CentralQuestionItem | null>(null);
   const [qForm, setQForm] = useState({
+    package_id: '',
     subject_code: 'BIN',
     subject_name: 'Bahasa Indonesia',
     category_id: categories[0]?.id || '',
@@ -290,12 +441,15 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   }, []);
 
   const [showAiModal, setShowAiModal] = useState(false);
+  const [aiPackageId, setAiPackageId] = useState('');
   const [aiSubjectCode, setAiSubjectCode] = useState('BIN');
   const [aiSubjectName, setAiSubjectName] = useState('Bahasa Indonesia');
   const [aiCategoryId, setAiCategoryId] = useState(categories[0]?.id || '');
   const [aiGradeLevel, setAiGradeLevel] = useState<number>(6);
   const [aiTopic, setAiTopic] = useState('');
-  const [aiDifficulty, setAiDifficulty] = useState<'mudah' | 'sedang' | 'sulit' | 'campuran'>('campuran');
+  const [aiDifficulty, setAiDifficulty] = useState<'mudah' | 'sedang' | 'sulit' | 'campuran'>(
+    'campuran'
+  );
   const [aiPgTunggal, setAiPgTunggal] = useState(3);
   const [aiPgKompleks, setAiPgKompleks] = useState(1);
   const [aiPgKategori, setAiPgKategori] = useState(1);
@@ -319,6 +473,90 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const [draftEngineInfo, setDraftEngineInfo] = useState('');
   const [showDraftPreviewModal, setShowDraftPreviewModal] = useState(false);
   const [editingDraftIdx, setEditingDraftIdx] = useState<number | null>(null);
+
+  const syncTargetPackageContext = (pkg?: CentralQuestionPackage | null) => {
+    const target = pkg || selectedPackage;
+    if (target) {
+      setAiPackageId(target.id);
+      setAiSubjectCode(target.subject_code);
+      setAiSubjectName(target.subject_name);
+      setAiGradeLevel(target.grade_level);
+    } else {
+      setAiPackageId('');
+    }
+  };
+
+  const openAiCreator = (pkg?: CentralQuestionPackage | null) => {
+    syncTargetPackageContext(pkg);
+    setAiError(null);
+    setShowAiModal(true);
+  };
+
+  const openImportCreator = (pkg?: CentralQuestionPackage | null) => {
+    syncTargetPackageContext(pkg);
+    setImportError(null);
+    setImportFileName('');
+    setImportFileType(null);
+    setImportBase64('');
+    setImportText('');
+    setShowImportModal(true);
+  };
+
+  const openManualQuestionModal = (pkg?: CentralQuestionPackage | null, existing?: CentralQuestionItem) => {
+    const activePkg = pkg || selectedPackage;
+    if (existing) {
+      setEditingCentralQ(existing);
+      const optMap: Record<string, string> = {};
+      const correctList: string[] = [];
+      (existing.options || []).forEach((o) => {
+        optMap[o.key] = o.text;
+        if (o.is_correct) correctList.push(o.key);
+      });
+      setQForm({
+        package_id: existing.package_id || activePkg?.id || '',
+        subject_code: existing.subject_code,
+        subject_name: existing.subject_name,
+        category_id: existing.category_id || categories[0]?.id || '',
+        grade_level: existing.grade_level,
+        type: existing.type,
+        prompt: existing.prompt,
+        optA: optMap['A'] || '',
+        optB: optMap['B'] || '',
+        optC: optMap['C'] || '',
+        optD: optMap['D'] || '',
+        correctKeys: correctList.length > 0 ? correctList : ['A'],
+        catLabels: (existing.category_labels || ['Benar', 'Salah']).join(','),
+        stmt1: existing.category_statements?.[0]?.text || '',
+        stmt1Ans: existing.category_statements?.[0]?.correct_category || 'Benar',
+        stmt2: existing.category_statements?.[1]?.text || '',
+        stmt2Ans: existing.category_statements?.[1]?.correct_category || 'Salah',
+        explanation: existing.explanation || '',
+      });
+    } else {
+      setEditingCentralQ(null);
+      setQForm({
+        package_id: activePkg?.id || '',
+        subject_code: activePkg?.subject_code || 'BIN',
+        subject_name: activePkg?.subject_name || 'Bahasa Indonesia',
+        category_id: categories[0]?.id || '',
+        grade_level: activePkg?.grade_level || 6,
+        type: 'pg_tunggal',
+        prompt: '',
+        optA: '',
+        optB: '',
+        optC: '',
+        optD: '',
+        correctKeys: ['A'],
+        catLabels: 'Benar,Salah',
+        stmt1: '',
+        stmt1Ans: 'Benar',
+        stmt2: '',
+        stmt2Ans: 'Salah',
+        explanation: '',
+      });
+    }
+    setShowAddQModal(true);
+  };
 
   const mapAiResponseToCentralDrafts = (rawList: any[]): CentralAiDraftItem[] =>
     rawList.map((item) => ({
@@ -484,60 +722,64 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
       showToast('Pilih minimal 1 soal dari draf untuk disimpan.');
       return;
     }
+    const targetPkg = questionPackages.find((p) => p.id === aiPackageId) || selectedPackage;
     const cat = categories.find((c) => c.id === aiCategoryId);
     const now = new Date().toISOString();
-    let latestList = centralQuestions;
 
-    for (let i = chosen.length - 1; i >= 0; i--) {
-      const d = chosen[i];
-      const item: CentralQuestionItem = {
-        id: `cq-${generateUuid().slice(0, 8)}`,
-        subject_code: aiSubjectCode.trim().toUpperCase() || 'UMUM',
-        subject_name: aiSubjectName.trim() || 'Umum',
-        category_id: cat?.id || '',
-        category_name: cat?.name || 'Umum',
-        grade_level: Number(aiGradeLevel) || 6,
-        type: d.type,
-        prompt: d.prompt.trim(),
-        explanation: d.explanation.trim() || undefined,
-        is_published: true,
-        created_at: now,
-        ...(d.type === 'pg_kategori'
-          ? {
-              category_labels: d.category_labels,
-              category_statements: d.category_statements,
-            }
-          : {
-              options: d.options,
-            }),
-      };
-      latestList = tkaStore.saveCentralQuestion(item);
-    }
+    const newItems: CentralQuestionItem[] = chosen.map((d) => ({
+      id: `cq-${generateUuid().slice(0, 8)}`,
+      package_id: targetPkg?.id || undefined,
+      subject_code: targetPkg?.subject_code || aiSubjectCode.trim().toUpperCase() || 'UMUM',
+      subject_name: targetPkg?.subject_name || aiSubjectName.trim() || 'Umum',
+      category_id: cat?.id || '',
+      category_name: cat?.name || 'Umum',
+      grade_level: targetPkg?.grade_level || Number(aiGradeLevel) || 6,
+      type: d.type,
+      prompt: d.prompt.trim(),
+      explanation: d.explanation.trim() || undefined,
+      is_published: true,
+      created_at: now,
+      ...(d.type === 'pg_kategori'
+        ? {
+            category_labels: d.category_labels,
+            category_statements: d.category_statements,
+          }
+        : {
+            options: d.options,
+          }),
+    }));
 
+    const latestList = tkaStore.saveCentralQuestionsBatch(newItems);
     setCentralQuestions(latestList);
     setShowDraftPreviewModal(false);
     setDraftQuestions([]);
     setEditingDraftIdx(null);
-    showToast(`${chosen.length} butir soal AI berhasil disimpan ke Bank Soal Pusat.`);
+    showToast(
+      targetPkg
+        ? `${chosen.length} butir soal AI ditambahkan ke paket "${targetPkg.title}".`
+        : `${chosen.length} butir soal AI berhasil disimpan ke Bank Soal Pusat.`
+    );
   };
 
   const handleSaveCentralQuestion = (e: React.FormEvent) => {
     e.preventDefault();
     if (!qForm.prompt.trim()) return;
+    const targetPkg = questionPackages.find((p) => p.id === qForm.package_id) || selectedPackage;
     const cat = categories.find((c) => c.id === qForm.category_id);
 
     const item: CentralQuestionItem = {
-      id: `cq-${generateUuid().slice(0, 8)}`,
-      subject_code: qForm.subject_code.trim().toUpperCase() || 'UMUM',
-      subject_name: qForm.subject_name.trim() || 'Umum',
+      id: editingCentralQ ? editingCentralQ.id : `cq-${generateUuid().slice(0, 8)}`,
+      package_id: targetPkg?.id || editingCentralQ?.package_id || undefined,
+      subject_code: targetPkg?.subject_code || qForm.subject_code.trim().toUpperCase() || 'UMUM',
+      subject_name: targetPkg?.subject_name || qForm.subject_name.trim() || 'Umum',
       category_id: cat?.id || '',
       category_name: cat?.name || 'Umum',
-      grade_level: Number(qForm.grade_level) || 6,
+      grade_level: targetPkg?.grade_level || Number(qForm.grade_level) || 6,
       type: qForm.type,
       prompt: qForm.prompt.trim(),
       explanation: qForm.explanation.trim() || undefined,
       is_published: true,
-      created_at: new Date().toISOString(),
+      created_at: editingCentralQ ? editingCentralQ.created_at : new Date().toISOString(),
     };
 
     if (qForm.type === 'pg_kategori') {
@@ -571,18 +813,14 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
 
     setCentralQuestions(tkaStore.saveCentralQuestion(item));
     setShowAddQModal(false);
-    setQForm((prev) => ({
-      ...prev,
-      prompt: '',
-      optA: '',
-      optB: '',
-      optC: '',
-      optD: '',
-      stmt1: '',
-      stmt2: '',
-      explanation: '',
-    }));
-    showToast('Butir soal pusat berhasil ditambahkan ke Bank Soal Pusat.');
+    setEditingCentralQ(null);
+    showToast(
+      editingCentralQ
+        ? 'Perubahan butir soal pusat disimpan.'
+        : targetPkg
+        ? `Butir soal ditambahkan ke paket "${targetPkg.title}".`
+        : 'Butir soal pusat berhasil ditambahkan ke Bank Soal Pusat.'
+    );
   };
 
   const handleDistributeToBank = () => {
@@ -626,6 +864,17 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
     return t;
   };
 
+  const packageQuestions = selectedPackage
+    ? centralQuestions.filter((q) => {
+        const matchPkg = q.package_id === selectedPackage.id;
+        const matchType = questionTypeFilter === 'all' || q.type === questionTypeFilter;
+        const matchSearch =
+          q.prompt.toLowerCase().includes(questionSearch.toLowerCase()) ||
+          q.category_name.toLowerCase().includes(questionSearch.toLowerCase());
+        return matchPkg && matchType && matchSearch;
+      })
+    : [];
+
   const filteredCentral = centralQuestions.filter((q) => {
     const matchType = questionTypeFilter === 'all' || q.type === questionTypeFilter;
     const matchSearch =
@@ -641,6 +890,48 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
     return matchType && matchSearch;
   });
 
+  const renderAiHealthBanner = () => (
+    <div
+      className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+        aiHealth.loading
+          ? 'bg-slate-50 border-slate-200 text-slate-600'
+          : aiHealth.geminiConfigured
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          : aiHealth.aiConfigured
+          ? 'bg-blue-50 border-blue-200 text-blue-900'
+          : 'bg-amber-50 border-amber-200 text-amber-900'
+      }`}
+    >
+      <div className="flex items-start sm:items-center gap-2">
+        {aiHealth.loading ? (
+          <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 sm:mt-0" />
+        ) : aiHealth.aiConfigured ? (
+          <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+        ) : (
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+        )}
+        <span>
+          {aiHealth.loading
+            ? 'Memeriksa koneksi mesin AI server...'
+            : aiHealth.geminiConfigured
+            ? `Google Gemini (${aiHealth.geminiModel}) terhubung & siap membuat soal otomatis.`
+            : aiHealth.aiConfigured
+            ? 'Layanan AI cadangan server terhubung (GEMINI_API_KEY belum terdeteksi).'
+            : 'GEMINI_API_KEY belum terhubung di server. Tambahkan pada Settings > Secrets AI Studio jika ingin memakai AI.'}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={checkAiHealth}
+        disabled={aiHealth.loading}
+        className="px-2.5 py-1 bg-white/80 hover:bg-white border border-current/20 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+      >
+        <RefreshCw className={`w-3 h-3 ${aiHealth.loading ? 'animate-spin' : ''}`} />
+        <span>Cek Koneksi</span>
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       {toast && (
@@ -651,15 +942,37 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
       )}
 
       {/* Header & Subtab Navigation */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-slate-900 tracking-tight">Bank Soal Pusat</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pengelolaan mata pelajaran standar, kategori kompetensi, dan kumpulan soal terkurasi pusat.
+            Langkah 1: Susun <strong>Paket Soal Pusat</strong> (Manual, Gemini AI, atau Import PDF/Word) sebelum dikemas menjadi Paket Ujian.
           </p>
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+          <button
+            onClick={() => handleTabChange('paket_soal')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+              activeSubTab === 'paket_soal'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>Paket Soal Pusat ({questionPackages.length})</span>
+          </button>
+          <button
+            onClick={() => handleTabChange('kumpulan_soal')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+              activeSubTab === 'kumpulan_soal'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Semua Soal &amp; Sekolah</span>
+          </button>
           <button
             onClick={() => handleTabChange('mata_pelajaran')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
@@ -682,22 +995,523 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             <Tag className="w-3.5 h-3.5" />
             <span>Kategori Soal</span>
           </button>
-          <button
-            onClick={() => handleTabChange('kumpulan_soal')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'kumpulan_soal'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Kumpulan Soal</span>
-          </button>
         </div>
       </div>
 
       {/* ===================================================================== */}
-      {/* TAB 1: MATA PELAJARAN                                                  */}
+      {/* TAB UTAMA: PAKET SOAL PUSAT                                            */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'paket_soal' && !selectedPackage && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Daftar Paket Soal Pusat</h2>
+              <p className="text-xs text-slate-500">
+                Kelompokkan butir soal per mata pelajaran &amp; kelas agar mudah dikemas dan diterbitkan ke sekolah.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={pkgSearch}
+                  onChange={(e) => setPkgSearch(e.target.value)}
+                  placeholder="Cari nama paket atau mapel..."
+                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <button
+                onClick={openAddPackage}
+                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>Buat Paket Soal</span>
+              </button>
+            </div>
+          </div>
+
+          {looseQuestions.length > 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  Terdapat <strong>{looseQuestions.length} butir soal pusat</strong> yang belum masuk ke paket mana pun. Buka salah satu paket lalu klik <strong>Tarik Soal Lepas</strong> untuk menggabungkannya.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {filteredPackages.length === 0 ? (
+            <div className="py-12 text-center border border-dashed border-slate-200 rounded-xl space-y-2.5">
+              <FolderOpen className="w-9 h-9 text-slate-300 mx-auto" />
+              <p className="text-xs font-bold text-slate-800">
+                {questionPackages.length === 0
+                  ? 'Belum ada Paket Soal Pusat'
+                  : 'Tidak ada paket soal yang cocok dengan pencarian'}
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Mulai dengan membuat Paket Soal Pusat (misal: Try Out TKA Bahasa Indonesia Kelas 6), lalu isi butir soalnya menggunakan AI, import PDF/Word, atau ketik manual.
+              </p>
+              <button
+                onClick={openAddPackage}
+                className="mt-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Buat Paket Soal Pertama</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredPackages.map((pkg) => {
+                const count = centralQuestions.filter((q) => q.package_id === pkg.id).length;
+                return (
+                  <div
+                    key={pkg.id}
+                    className="border border-slate-200 rounded-xl p-4 bg-white hover:border-blue-300 hover:shadow-sm transition flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded font-mono font-bold text-[10px]">
+                            {pkg.subject_code}
+                          </span>
+                          <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded font-semibold text-[10px]">
+                            Kelas {pkg.grade_level}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                            count > 0
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {count} Butir Soal
+                        </span>
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {pkg.title}
+                        </h3>
+                        <div className="text-xs font-medium text-slate-600 mt-0.5">
+                          {pkg.subject_name}
+                        </div>
+                      </div>
+                      {pkg.description && (
+                        <p className="text-[11px] text-slate-500 line-clamp-2">{pkg.description}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+                      <button
+                        onClick={() => {
+                          setSelectedPackage(pkg);
+                          setQuestionSearch('');
+                          setQuestionTypeFilter('all');
+                        }}
+                        className="flex-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Kelola Isi Soal ({count})</span>
+                      </button>
+                      <button
+                        onClick={() => openEditPackage(pkg)}
+                        className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg border border-slate-200"
+                        title="Edit Detail Paket"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setPkgToDelete(pkg)}
+                        className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200"
+                        title="Hapus Paket"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* DETAIL PAKET SOAL TERPILIH */}
+      {activeSubTab === 'paket_soal' && selectedPackage && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex items-start gap-3">
+              <button
+                onClick={() => setSelectedPackage(null)}
+                className="mt-0.5 px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 rounded-lg text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Daftar Paket</span>
+              </button>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">{selectedPackage.title}</h2>
+                  <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded font-mono font-bold text-[10px]">
+                    {selectedPackage.subject_code}
+                  </span>
+                  <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded font-semibold text-[10px]">
+                    {selectedPackage.subject_name} · Kelas {selectedPackage.grade_level}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedPackage.description ||
+                    'Tambahkan butir soal secara otomatis dengan AI, import PDF/Word, atau input manual.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {looseQuestions.length > 0 && (
+                <button
+                  onClick={() => {
+                    setSelectedLooseIds([]);
+                    setShowAttachLooseModal(true);
+                  }}
+                  className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tarik Soal Lepas ({looseQuestions.length})</span>
+                </button>
+              )}
+              <button
+                onClick={() => openAiCreator(selectedPackage)}
+                className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Buat Soal AI</span>
+              </button>
+              <button
+                onClick={() => openImportCreator(selectedPackage)}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import PDF / Word</span>
+              </button>
+              <button
+                onClick={() => openManualQuestionModal(selectedPackage)}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Manual</span>
+              </button>
+            </div>
+          </div>
+
+          {renderAiHealthBanner()}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+              <input
+                type="text"
+                value={questionSearch}
+                onChange={(e) => setQuestionSearch(e.target.value)}
+                placeholder="Cari teks pertanyaan di paket ini..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <select
+              value={questionTypeFilter}
+              onChange={(e) => setQuestionTypeFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="all">Semua Tipe Soal</option>
+              <option value="pg_tunggal">PG Tunggal</option>
+              <option value="pg_kompleks">PG Kompleks</option>
+              <option value="pg_kategori">PG Kategori</option>
+            </select>
+          </div>
+
+          {packageQuestions.length === 0 ? (
+            <div className="py-12 text-center border border-dashed border-slate-200 rounded-xl space-y-2">
+              <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs font-semibold text-slate-700">
+                Paket soal ini masih kosong
+              </p>
+              <p className="text-xs text-slate-500">
+                Gunakan Gemini AI, Import PDF/Word, atau input manual untuk mengisi butir soal ke paket ini.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3 w-12 text-center">No</th>
+                    <th className="py-2.5 px-3">Tipe &amp; Kategori</th>
+                    <th className="py-2.5 px-3">Pertanyaan</th>
+                    <th className="py-2.5 px-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {packageQuestions.map((q, idx) => (
+                    <tr key={q.id} className="hover:bg-slate-50/80">
+                      <td className="py-3 px-3 text-center font-mono font-bold text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-semibold text-blue-700">{typeLabel(q.type)}</div>
+                        <div className="text-[11px] text-slate-500">{q.category_name}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 max-w-xl">
+                        <p className="line-clamp-2">{q.prompt}</p>
+                      </td>
+                      <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
+                        <button
+                          onClick={() => setQPreview(q)}
+                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded"
+                          title="Pratinjau Soal"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openManualQuestionModal(selectedPackage, q)}
+                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                          title="Edit Soal"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setQToDelete(q)}
+                          className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded"
+                          title="Hapus Soal"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB: SEMUA SOAL & SOAL SEKOLAH                                        */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'kumpulan_soal' && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Repositori Semua Butir Soal</h2>
+              <p className="text-xs text-slate-500">
+                Lihat seluruh butir soal pusat (lintas paket) atau pantau soal yang dibuat mandiri oleh sekolah.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  onClick={() => setPoolSource('pusat')}
+                  className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                    poolSource === 'pusat' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Soal Pusat ({centralQuestions.length})
+                </button>
+                <button
+                  onClick={() => setPoolSource('sekolah')}
+                  className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                    poolSource === 'sekolah' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Soal Sekolah ({schoolQuestions.length})
+                </button>
+              </div>
+
+              {poolSource === 'pusat' && (
+                <>
+                  <button
+                    onClick={() => openAiCreator(null)}
+                    className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Buat Soal AI</span>
+                  </button>
+                  <button
+                    onClick={() => openImportCreator(null)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import PDF / Word</span>
+                  </button>
+                  <button
+                    onClick={() => openManualQuestionModal(null)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Buat Soal Manual</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {poolSource === 'pusat' && renderAiHealthBanner()}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+              <input
+                type="text"
+                value={questionSearch}
+                onChange={(e) => setQuestionSearch(e.target.value)}
+                placeholder="Cari teks pertanyaan atau mata pelajaran..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <select
+              value={questionTypeFilter}
+              onChange={(e) => setQuestionTypeFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="all">Semua Tipe Soal</option>
+              <option value="pg_tunggal">PG Tunggal</option>
+              <option value="pg_kompleks">PG Kompleks</option>
+              <option value="pg_kategori">PG Kategori</option>
+            </select>
+          </div>
+
+          {poolSource === 'pusat' ? (
+            filteredCentral.length === 0 ? (
+              <div className="py-12 text-center border border-dashed border-slate-200 rounded-xl space-y-2">
+                <Layers className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-semibold text-slate-700">
+                  Belum ada soal tersimpan di repositori Bank Soal Pusat
+                </p>
+                <p className="text-xs text-slate-500">
+                  Disarankan membuat Paket Soal terlebih dahulu di tab Paket Soal Pusat, atau langsung buat soal lewat AI/Import/Manual.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Paket / Mapel</th>
+                      <th className="py-2.5 px-3">Tipe</th>
+                      <th className="py-2.5 px-3">Pertanyaan</th>
+                      <th className="py-2.5 px-3 text-center">Kelas</th>
+                      <th className="py-2.5 px-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredCentral.map((q) => {
+                      const pkg = questionPackages.find((p) => p.id === q.package_id);
+                      return (
+                        <tr key={q.id} className="hover:bg-slate-50/80">
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-900">{q.subject_name}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {pkg ? `Paket: ${pkg.title}` : `Belum masuk paket · ${q.category_name}`}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 font-medium text-blue-700 whitespace-nowrap">
+                            {typeLabel(q.type)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-700 max-w-md">
+                            <p className="line-clamp-2">{q.prompt}</p>
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono tabular-nums">
+                            Kelas {q.grade_level}
+                          </td>
+                          <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
+                            <button
+                              onClick={() => setQPreview(q)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded"
+                              title="Pratinjau Soal"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => openManualQuestionModal(pkg || null, q)}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                              title="Edit Soal"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                setDistTargetBankId(schoolsBanks[0]?.id || '');
+                                setDistributeModalQ(q);
+                              }}
+                              className="px-2 py-1 text-blue-700 hover:bg-blue-50 border border-blue-200 rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                              title="Salin 1 butir ke Bank Soal Sekolah"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Salin</span>
+                            </button>
+                            <button
+                              onClick={() => setQToDelete(q)}
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded"
+                              title="Hapus Soal"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3">Sekolah</th>
+                    <th className="py-2.5 px-3">Bank Soal</th>
+                    <th className="py-2.5 px-3">Tipe</th>
+                    <th className="py-2.5 px-3">Butir Soal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredSchoolQuestions.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-slate-400">
+                        Belum ada butir soal yang dibuat oleh sekolah.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSchoolQuestions.map((sq) => {
+                      const sch = schools.find((s) => s.id === sq.school_id);
+                      const bank = schoolsBanks.find((b) => b.id === sq.bank_id);
+                      return (
+                        <tr key={sq.id} className="hover:bg-slate-50/80">
+                          <td className="py-3 px-3 font-medium text-slate-900">
+                            {sch?.name || '-'}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600">{bank?.title || '-'}</td>
+                          <td className="py-3 px-3 text-blue-700 font-medium whitespace-nowrap">
+                            {typeLabel(sq.type)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-700 max-w-lg">
+                            <p className="line-clamp-2">{sq.prompt}</p>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB: MATA PELAJARAN                                                   */}
       {/* ===================================================================== */}
       {activeSubTab === 'mata_pelajaran' && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
@@ -785,13 +1599,13 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 2: KATEGORI SOAL                                                   */}
+      {/* TAB: KATEGORI SOAL                                                    */}
       {/* ===================================================================== */}
       {activeSubTab === 'kategori_soal' && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Taksonomi & Kategori Soal Pusat</h2>
+              <h2 className="text-sm font-bold text-slate-900">Taksonomi &amp; Kategori Soal Pusat</h2>
               <p className="text-xs text-slate-500">
                 Kelompok domain soal standar (PG Tunggal, PG Kompleks, PG Kategori).
               </p>
@@ -877,285 +1691,221 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 3: KUMPULAN SOAL                                                   */}
-      {/* ===================================================================== */}
-      {activeSubTab === 'kumpulan_soal' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Repositori Kumpulan Soal</h2>
-              <p className="text-xs text-slate-500">
-                Kelola butir soal pusat untuk didistribusikan ke sekolah atau pantau butir soal milik satuan pendidikan.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  onClick={() => setPoolSource('pusat')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                    poolSource === 'pusat' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Soal Pusat ({centralQuestions.length})
-                </button>
-                <button
-                  onClick={() => setPoolSource('sekolah')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                    poolSource === 'sekolah' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Soal Sekolah ({schoolQuestions.length})
-                </button>
-              </div>
-
-              {poolSource === 'pusat' && (
-                <>
-                  <button
-                    onClick={() => {
-                      setAiError(null);
-                      setShowAiModal(true);
-                    }}
-                    className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Buat Soal AI</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setImportError(null);
-                      setImportFileName('');
-                      setImportFileType(null);
-                      setImportBase64('');
-                      setImportText('');
-                      setShowImportModal(true);
-                    }}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Import PDF / Word</span>
-                  </button>
-                  <button
-                    onClick={() => setShowAddQModal(true)}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Buat Soal Manual</span>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {poolSource === 'pusat' && (
-            <div
-              className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                aiHealth.loading
-                  ? 'bg-slate-50 border-slate-200 text-slate-600'
-                  : aiHealth.geminiConfigured
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : aiHealth.aiConfigured
-                  ? 'bg-blue-50 border-blue-200 text-blue-900'
-                  : 'bg-amber-50 border-amber-200 text-amber-900'
-              }`}
-            >
-              <div className="flex items-start sm:items-center gap-2">
-                {aiHealth.loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 sm:mt-0" />
-                ) : aiHealth.aiConfigured ? (
-                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
-                )}
-                <span>
-                  {aiHealth.loading
-                    ? 'Memeriksa koneksi mesin AI server...'
-                    : aiHealth.geminiConfigured
-                    ? `Google Gemini (${aiHealth.geminiModel}) terhubung & siap digunakan untuk membuat soal pusat.`
-                    : aiHealth.aiConfigured
-                    ? 'Layanan AI cadangan server terhubung (GEMINI_API_KEY belum terdeteksi).'
-                    : 'GEMINI_API_KEY belum terhubung di server. Tambahkan GEMINI_API_KEY pada panel Settings > Secrets di AI Studio lalu muat ulang aplikasi.'}
-                </span>
-              </div>
+      {/* MODAL: BUAT / EDIT PAKET SOAL PUSAT */}
+      {showPkgModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleSavePackage}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">
+                {editingPkg ? 'Edit Paket Soal Pusat' : 'Buat Paket Soal Pusat Baru'}
+              </h3>
               <button
                 type="button"
-                onClick={checkAiHealth}
-                disabled={aiHealth.loading}
-                className="px-2.5 py-1 bg-white/80 hover:bg-white border border-current/20 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+                onClick={() => setShowPkgModal(false)}
+                className="text-slate-400 hover:text-slate-600"
               >
-                <RefreshCw className={`w-3 h-3 ${aiHealth.loading ? 'animate-spin' : ''}`} />
-                <span>Cek Koneksi</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                value={questionSearch}
-                onChange={(e) => setQuestionSearch(e.target.value)}
-                placeholder="Cari teks pertanyaan atau mata pelajaran..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <select
-              value={questionTypeFilter}
-              onChange={(e) => setQuestionTypeFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="all">Semua Tipe Soal</option>
-              <option value="pg_tunggal">PG Tunggal</option>
-              <option value="pg_kompleks">PG Kompleks</option>
-              <option value="pg_kategori">PG Kategori</option>
-            </select>
-          </div>
-
-          {poolSource === 'pusat' ? (
-            filteredCentral.length === 0 ? (
-              <div className="py-12 text-center border border-dashed border-slate-200 rounded-xl space-y-2">
-                <Layers className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs font-semibold text-slate-700">
-                  Belum ada soal tersimpan di repositori Bank Soal Pusat
-                </p>
-                <p className="text-xs text-slate-500">
-                  Buat butir soal secara otomatis dengan Gemini AI, import naskah PDF/Word, atau input manual untuk didistribusikan ke sekolah.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                  <button
-                    onClick={() => {
-                      setAiError(null);
-                      setShowAiModal(true);
-                    }}
-                    className="px-3.5 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Buat Soal dengan AI</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setImportError(null);
-                      setShowImportModal(true);
-                    }}
-                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Import PDF / Word</span>
-                  </button>
-                  <button
-                    onClick={() => setShowAddQModal(true)}
-                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Buat Soal Manual</span>
-                  </button>
+            <div className="space-y-3">
+              <div>
+                <label className="block font-semibold mb-1">Judul Paket Soal *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Paket Utama TKA Bahasa Indonesia 2026"
+                  value={pkgForm.title}
+                  onChange={(e) => setPkgForm({ ...pkgForm, title: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Pilih Cepat Mata Pelajaran</label>
+                <select
+                  value={
+                    SUBJECT_PRESETS.some((s) => s.code === pkgForm.subject_code)
+                      ? pkgForm.subject_code
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    const preset = SUBJECT_PRESETS.find((s) => s.code === e.target.value);
+                    if (preset) {
+                      setPkgForm({
+                        ...pkgForm,
+                        subject_code: preset.code,
+                        subject_name: preset.name,
+                      });
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  {SUBJECT_PRESETS.map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                  <option value="custom">Kustom (Isi Manual di Bawah)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Kode *</label>
+                  <input
+                    type="text"
+                    required
+                    value={pkgForm.subject_code}
+                    onChange={(e) => setPkgForm({ ...pkgForm, subject_code: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-semibold mb-1">Nama Mapel *</label>
+                  <input
+                    type="text"
+                    required
+                    value={pkgForm.subject_name}
+                    onChange={(e) => setPkgForm({ ...pkgForm, subject_name: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
                 </div>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-3">Mapel & Kategori</th>
-                      <th className="py-2.5 px-3">Tipe</th>
-                      <th className="py-2.5 px-3">Pertanyaan</th>
-                      <th className="py-2.5 px-3 text-center">Kelas</th>
-                      <th className="py-2.5 px-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredCentral.map((q) => (
-                      <tr key={q.id} className="hover:bg-slate-50/80">
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-900">{q.subject_name}</div>
-                          <div className="text-[11px] text-slate-500">{q.category_name}</div>
-                        </td>
-                        <td className="py-3 px-3 font-medium text-blue-700 whitespace-nowrap">
-                          {typeLabel(q.type)}
-                        </td>
-                        <td className="py-3 px-3 text-slate-700 max-w-md">
-                          <p className="line-clamp-2">{q.prompt}</p>
-                        </td>
-                        <td className="py-3 px-3 text-center font-mono tabular-nums">
-                          Kelas {q.grade_level}
-                        </td>
-                        <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
-                          <button
-                            onClick={() => setQPreview(q)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded"
-                            title="Pratinjau Soal"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDistTargetBankId(schoolsBanks[0]?.id || '');
-                              setDistributeModalQ(q);
-                            }}
-                            className="px-2 py-1 text-blue-700 hover:bg-blue-50 border border-blue-200 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-                            title="Salin ke Bank Soal Sekolah"
-                          >
-                            <Send className="w-3 h-3" />
-                            <span>Distribusi</span>
-                          </button>
-                          <button
-                            onClick={() => setQToDelete(q)}
-                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded"
-                            title="Hapus Soal"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div>
+                <label className="block font-semibold mb-1">Tingkat Kelas</label>
+                <select
+                  value={pkgForm.grade_level}
+                  onChange={(e) => setPkgForm({ ...pkgForm, grade_level: Number(e.target.value) })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  {[1, 2, 3, 4, 5, 6].map((g) => (
+                    <option key={g} value={g}>
+                      Kelas {g} SD
+                    </option>
+                  ))}
+                </select>
               </div>
-            )
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-y border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">Sekolah</th>
-                    <th className="py-2.5 px-3">Bank Soal</th>
-                    <th className="py-2.5 px-3">Tipe</th>
-                    <th className="py-2.5 px-3">Butir Soal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredSchoolQuestions.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="py-10 text-center text-slate-400">
-                        Belum ada butir soal yang dibuat oleh sekolah.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredSchoolQuestions.map((sq) => {
-                      const sch = schools.find((s) => s.id === sq.school_id);
-                      const bank = schoolsBanks.find((b) => b.id === sq.bank_id);
-                      return (
-                        <tr key={sq.id} className="hover:bg-slate-50/80">
-                          <td className="py-3 px-3 font-medium text-slate-900">
-                            {sch?.name || '-'}
-                          </td>
-                          <td className="py-3 px-3 text-slate-600">{bank?.title || '-'}</td>
-                          <td className="py-3 px-3 text-blue-700 font-medium whitespace-nowrap">
-                            {typeLabel(sq.type)}
-                          </td>
-                          <td className="py-3 px-3 text-slate-700 max-w-lg">
-                            <p className="line-clamp-2">{sq.prompt}</p>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+              <div>
+                <label className="block font-semibold mb-1">Deskripsi Singkat (Opsional)</label>
+                <textarea
+                  rows={2}
+                  value={pkgForm.description}
+                  onChange={(e) => setPkgForm({ ...pkgForm, description: e.target.value })}
+                  placeholder="Contoh: Berisi 30 soal literasi membaca HOTS dan numerasi dasar"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
-          )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowPkgModal(false)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+              >
+                {editingPkg ? 'Simpan Perubahan' : 'Buat & Isi Soal'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: HAPUS PAKET SOAL */}
+      {pkgToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center gap-2.5 text-rose-600">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">Hapus Paket Soal?</h3>
+            </div>
+            <p className="text-slate-600">
+              Paket <strong>{pkgToDelete.title}</strong> akan dihapus. Butir soal di dalamnya tetap tersimpan di repositori semua soal.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setPkgToDelete(null)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleDeletePackage}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold"
+              >
+                Hapus Paket
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TARIK SOAL LEPAS KE PAKET */}
+      {showAttachLooseModal && selectedPackage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">
+                Masukkan Soal Lepas ke &quot;{selectedPackage.title}&quot;
+              </h3>
+              <button
+                onClick={() => setShowAttachLooseModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {looseQuestions.map((lq) => {
+                const checked = selectedLooseIds.includes(lq.id);
+                return (
+                  <label
+                    key={lq.id}
+                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer ${
+                      checked ? 'bg-blue-50 border-blue-300' : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setSelectedLooseIds((prev) =>
+                          e.target.checked ? [...prev, lq.id] : prev.filter((id) => id !== lq.id)
+                        );
+                      }}
+                      className="mt-0.5"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-900">
+                        {lq.subject_name} · {typeLabel(lq.type)}
+                      </div>
+                      <div className="text-slate-600 line-clamp-2">{lq.prompt}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                onClick={() => setShowAttachLooseModal(false)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                disabled={selectedLooseIds.length === 0}
+                onClick={handleAttachLooseQuestions}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg font-bold"
+              >
+                Tambahkan ({selectedLooseIds.length} Soal)
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1376,7 +2126,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
         </div>
       )}
 
-      {/* MODAL: BUAT SOAL PUSAT */}
+      {/* MODAL: BUAT / EDIT BUTIR SOAL PUSAT */}
       {showAddQModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <form
@@ -1384,7 +2134,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">Tambah Butir Soal Pusat</h3>
+              <h3 className="text-sm font-bold text-slate-900">
+                {editingCentralQ ? 'Edit Butir Soal Pusat' : 'Tambah Butir Soal Pusat'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowAddQModal(false)}
@@ -1394,40 +2146,47 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block font-semibold mb-1">Kode Mapel</label>
-                <input
-                  type="text"
-                  value={qForm.subject_code}
-                  onChange={(e) => setQForm({ ...qForm, subject_code: e.target.value })}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
-                />
+            {selectedPackage ? (
+              <div className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-blue-900 font-semibold">
+                Paket Aktif: {selectedPackage.title} ({selectedPackage.subject_name} · Kelas{' '}
+                {selectedPackage.grade_level})
               </div>
-              <div className="col-span-2">
-                <label className="block font-semibold mb-1">Nama Mata Pelajaran</label>
-                <input
-                  type="text"
-                  value={qForm.subject_name}
-                  onChange={(e) => setQForm({ ...qForm, subject_name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                />
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Kode Mapel</label>
+                  <input
+                    type="text"
+                    value={qForm.subject_code}
+                    onChange={(e) => setQForm({ ...qForm, subject_code: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-semibold mb-1">Nama Mata Pelajaran</label>
+                  <input
+                    type="text"
+                    value={qForm.subject_name}
+                    onChange={(e) => setQForm({ ...qForm, subject_name: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Kelas</label>
+                  <select
+                    value={qForm.grade_level}
+                    onChange={(e) => setQForm({ ...qForm, grade_level: Number(e.target.value) })}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {[1, 2, 3, 4, 5, 6].map((g) => (
+                      <option key={g} value={g}>
+                        Kelas {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Kelas</label>
-                <select
-                  value={qForm.grade_level}
-                  onChange={(e) => setQForm({ ...qForm, grade_level: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                >
-                  {[1, 2, 3, 4, 5, 6].map((g) => (
-                    <option key={g} value={g}>
-                      Kelas {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1581,7 +2340,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 type="submit"
                 className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
               >
-                Simpan Soal Pusat
+                {editingCentralQ ? 'Simpan Perubahan' : 'Simpan Soal Pusat'}
               </button>
             </div>
           </form>
@@ -1650,14 +2409,14 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
         </div>
       )}
 
-      {/* MODAL: DISTRIBUSI KE BANK SEKOLAH */}
+      {/* MODAL: SALIN 1 SOAL KE BANK SEKOLAH */}
       {distributeModalQ && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-bold text-slate-900">Distribusi Soal ke Sekolah</h3>
+                <h3 className="text-sm font-bold text-slate-900">Salin Butir Soal ke Sekolah</h3>
               </div>
               <button
                 onClick={() => setDistributeModalQ(null)}
@@ -1668,7 +2427,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             </div>
             {schoolsBanks.length === 0 ? (
               <p className="text-slate-500">
-                Belum ada paket bank soal di sekolah manapun. Sekolah perlu membuat bank soal terlebih dahulu.
+                Belum ada bank soal di sekolah. Untuk distribusi satu paket penuh beserta jadwal &amp; aturan, gunakan menu <strong>Paket &amp; Jadwal Ujian</strong>.
               </p>
             ) : (
               <div>
@@ -1701,7 +2460,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                   onClick={handleDistributeToBank}
                   className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
                 >
-                  Kirim Soal ke Bank
+                  Salin Soal
                 </button>
               )}
             </div>
@@ -1752,7 +2511,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Buat Soal Pusat dengan Gemini AI</h3>
                   <p className="text-[11px] text-slate-500">
-                    Hasil akan masuk pratinjau sebelum disimpan ke Bank Soal Pusat.
+                    Hasil akan masuk pratinjau sebelum disimpan ke paket soal.
                   </p>
                 </div>
               </div>
@@ -1782,42 +2541,49 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             )}
 
             <form onSubmit={handleGenerateCentralAi} className="space-y-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div>
-                  <label className="block font-semibold mb-1">Kode Mapel</label>
-                  <input
-                    type="text"
-                    value={aiSubjectCode}
-                    onChange={(e) => setAiSubjectCode(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
-                  />
+              {selectedPackage ? (
+                <div className="px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-indigo-900 font-semibold">
+                  Masuk ke Paket: {selectedPackage.title} ({selectedPackage.subject_name} · Kelas{' '}
+                  {selectedPackage.grade_level})
                 </div>
-                <div className="col-span-2">
-                  <label className="block font-semibold mb-1">Mata Pelajaran *</label>
-                  <input
-                    type="text"
-                    required
-                    value={aiSubjectName}
-                    onChange={(e) => setAiSubjectName(e.target.value)}
-                    placeholder="Contoh: Matematika / IPAS"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                  />
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block font-semibold mb-1">Kode Mapel</label>
+                    <input
+                      type="text"
+                      value={aiSubjectCode}
+                      onChange={(e) => setAiSubjectCode(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block font-semibold mb-1">Mata Pelajaran *</label>
+                    <input
+                      type="text"
+                      required
+                      value={aiSubjectName}
+                      onChange={(e) => setAiSubjectName(e.target.value)}
+                      placeholder="Contoh: Matematika / IPAS"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Kelas</label>
+                    <select
+                      value={aiGradeLevel}
+                      onChange={(e) => setAiGradeLevel(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((g) => (
+                        <option key={g} value={g}>
+                          Kelas {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold mb-1">Kelas</label>
-                  <select
-                    value={aiGradeLevel}
-                    onChange={(e) => setAiGradeLevel(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((g) => (
-                      <option key={g} value={g}>
-                        Kelas {g}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
@@ -1867,7 +2633,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-blue-700 mb-1">PG Tunggal</label>
+                    <label className="block text-[11px] font-semibold text-blue-700 mb-1">
+                      PG Tunggal
+                    </label>
                     <input
                       type="number"
                       min={0}
@@ -1878,7 +2646,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-purple-700 mb-1">PG Kompleks</label>
+                    <label className="block text-[11px] font-semibold text-purple-700 mb-1">
+                      PG Kompleks
+                    </label>
                     <input
                       type="number"
                       min={0}
@@ -1889,7 +2659,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-amber-700 mb-1">PG Kategori</label>
+                    <label className="block text-[11px] font-semibold text-amber-700 mb-1">
+                      PG Kategori
+                    </label>
                     <input
                       type="number"
                       min={0}
@@ -1993,40 +2765,47 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             )}
 
             <form onSubmit={handleParseCentralDoc} className="space-y-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Kode Mapel</label>
-                  <input
-                    type="text"
-                    value={aiSubjectCode}
-                    onChange={(e) => setAiSubjectCode(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
-                  />
+              {selectedPackage ? (
+                <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 font-semibold">
+                  Masuk ke Paket: {selectedPackage.title} ({selectedPackage.subject_name} · Kelas{' '}
+                  {selectedPackage.grade_level})
                 </div>
-                <div className="col-span-2">
-                  <label className="block font-semibold mb-1">Mata Pelajaran</label>
-                  <input
-                    type="text"
-                    value={aiSubjectName}
-                    onChange={(e) => setAiSubjectName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                  />
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Kode Mapel</label>
+                    <input
+                      type="text"
+                      value={aiSubjectCode}
+                      onChange={(e) => setAiSubjectCode(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono uppercase"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block font-semibold mb-1">Mata Pelajaran</label>
+                    <input
+                      type="text"
+                      value={aiSubjectName}
+                      onChange={(e) => setAiSubjectName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Kelas</label>
+                    <select
+                      value={aiGradeLevel}
+                      onChange={(e) => setAiGradeLevel(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((g) => (
+                        <option key={g} value={g}>
+                          Kelas {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold mb-1">Kelas</label>
-                  <select
-                    value={aiGradeLevel}
-                    onChange={(e) => setAiGradeLevel(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((g) => (
-                      <option key={g} value={g}>
-                        Kelas {g}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              )}
 
               <label className="block border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 rounded-xl p-4 text-center cursor-pointer transition">
                 <Upload className="w-5 h-5 text-emerald-600 mx-auto mb-1" />
@@ -2126,10 +2905,12 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               <div>
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                   <CheckSquare className="w-4 h-4 text-blue-600" />
-                  Pratinjau Draf Soal Pusat ({draftQuestions.filter((d) => d.selected).length}/{draftQuestions.length} dipilih)
+                  Pratinjau Draf Soal Pusat ({draftQuestions.filter((d) => d.selected).length}/
+                  {draftQuestions.length} dipilih)
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {draftEngineInfo ? `Diproses oleh ${draftEngineInfo} · ` : ''}
+                  {selectedPackage ? `${selectedPackage.title} · ` : ''}
                   {aiSubjectName} · Kelas {aiGradeLevel} SD
                 </p>
               </div>
@@ -2148,7 +2929,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                   <div
                     key={d.tempId}
                     className={`p-4 rounded-xl border space-y-2.5 text-xs ${
-                      d.selected ? 'bg-white border-slate-200' : 'bg-slate-50 border-slate-200 opacity-60'
+                      d.selected
+                        ? 'bg-white border-slate-200'
+                        : 'bg-slate-50 border-slate-200 opacity-60'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -2217,7 +3000,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                           >
                             <span className="font-mono font-bold">{opt.key}.</span>
                             <span className="flex-1">{opt.text}</span>
-                            {opt.is_correct && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                            {opt.is_correct && (
+                              <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            )}
                           </div>
                         ))}
                       </div>
@@ -2240,7 +3025,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 onClick={handleSaveCentralDrafts}
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold"
               >
-                Simpan {draftQuestions.filter((d) => d.selected).length} Soal ke Bank Soal Pusat
+                Simpan {draftQuestions.filter((d) => d.selected).length} Soal ke{' '}
+                {selectedPackage ? 'Paket Ini' : 'Bank Soal Pusat'}
               </button>
             </div>
           </div>

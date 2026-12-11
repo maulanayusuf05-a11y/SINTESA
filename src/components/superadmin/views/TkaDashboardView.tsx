@@ -205,6 +205,74 @@ export const TkaDashboardView: React.FC<TkaDashboardViewProps> = ({ onNavigate }
         </div>
       </div>
 
+      {/* Alur Cepat Pelaksanaan Ujian (4 Langkah Praktis) */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-blue-600" />
+              <span>Alur Cepat Pelaksanaan Ujian Pusat</span>
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Ikuti 4 langkah ringkas dari penyusunan paket soal sampai pemantauan hasil di sekolah.
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 self-start sm:self-auto">
+            {tkaStore.getCentralQuestionPackages().length} Paket Soal • {tkaStore.getCentralExams().length} Paket Ujian
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <button
+            onClick={() => onNavigate('bank_soal_pusat', 'paket_soal')}
+            className="text-left p-3 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition group flex items-center justify-between gap-2"
+          >
+            <div>
+              <div className="text-[10px] font-bold text-indigo-600 uppercase">Langkah 1</div>
+              <div className="font-bold text-slate-900 mt-0.5 group-hover:text-indigo-700">Buat Paket Soal</div>
+              <div className="text-[11px] text-slate-500">AI, import Word/PDF, atau manual</div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+          </button>
+
+          <button
+            onClick={() => onNavigate('paket_ujian', 'paket_ujian')}
+            className="text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition group flex items-center justify-between gap-2"
+          >
+            <div>
+              <div className="text-[10px] font-bold text-emerald-600 uppercase">Langkah 2</div>
+              <div className="font-bold text-slate-900 mt-0.5 group-hover:text-emerald-700">Kemas & Terbitkan Ujian</div>
+              <div className="text-[11px] text-slate-500">Durasi, tampilan hasil & kirim ke sekolah</div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 shrink-0" />
+          </button>
+
+          <button
+            onClick={() => onNavigate('verifikasi_sekolah')}
+            className="text-left p-3 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/40 transition group flex items-center justify-between gap-2"
+          >
+            <div>
+              <div className="text-[10px] font-bold text-amber-600 uppercase">Langkah 3</div>
+              <div className="font-bold text-slate-900 mt-0.5 group-hover:text-amber-700">Verifikasi Sekolah</div>
+              <div className="text-[11px] text-slate-500">Pastikan sekolah penerima berstatus aktif</div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 shrink-0" />
+          </button>
+
+          <button
+            onClick={() => onNavigate('pantau_hasil', 'monitoring_ujian')}
+            className="text-left p-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition group flex items-center justify-between gap-2"
+          >
+            <div>
+              <div className="text-[10px] font-bold text-blue-600 uppercase">Langkah 4</div>
+              <div className="font-bold text-slate-900 mt-0.5 group-hover:text-blue-700">Pantau & Hasil Ujian</div>
+              <div className="text-[11px] text-slate-500">Sesi live siswa, nilai & analisis soal</div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0" />
+          </button>
+        </div>
+      </div>
+
       {/* Main Grid: Left Announcements (2/3) + Right Contacts & Downloads (1/3) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* LEFT COLUMN: Announcements Feed (8 cols) */}

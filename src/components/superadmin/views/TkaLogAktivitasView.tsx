@@ -13,6 +13,7 @@ import {
 interface TkaLogAktivitasViewProps {
   subTab?: string;
   onNavigate?: (sub: string) => void;
+  hideTopBar?: boolean;
 }
 
 const LOGIN_ACTIONS = [
@@ -30,6 +31,7 @@ const DATA_MUTATION_PREFIXES = ['CREATE_', 'UPDATE_', 'DELETE_', 'SAVE_', 'IMPOR
 export const TkaLogAktivitasView: React.FC<TkaLogAktivitasViewProps> = ({
   subTab = 'log_login',
   onNavigate,
+  hideTopBar = false,
 }) => {
   const normalizeSubTab = (tab?: string) => {
     if (tab === 'log_pengguna') return 'log_pengguna';
@@ -103,50 +105,52 @@ export const TkaLogAktivitasView: React.FC<TkaLogAktivitasViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Header & Subtabs */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Log Aktivitas</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Rekaman jejak autentikasi, aktivitas operasional pengguna, dan audit perubahan data.
-          </p>
-        </div>
+      {!hideTopBar && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">Log Aktivitas</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Rekaman jejak autentikasi, aktivitas operasional pengguna, dan audit perubahan data.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-          <button
-            onClick={() => handleTabChange('log_login')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'log_login'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Log Login</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('log_pengguna')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'log_pengguna'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>Log Aktivitas Pengguna</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('log_perubahan_data')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-              activeSubTab === 'log_perubahan_data'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>Log Perubahan Data</span>
-          </button>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <button
+              onClick={() => handleTabChange('log_login')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'log_login'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Log Login</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('log_pengguna')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'log_pengguna'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Log Aktivitas Pengguna</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('log_perubahan_data')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                activeSubTab === 'log_perubahan_data'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>Log Perubahan Data</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Filter & Table */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">

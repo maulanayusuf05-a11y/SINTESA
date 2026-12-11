@@ -73,6 +73,7 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<SchoolExamSchedule | null>(null);
   const [schedExamId, setSchedExamId] = useState(exams[0]?.id || '');
+  const [schedDuration, setSchedDuration] = useState<number>(exams[0]?.duration_minutes || 60);
   const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [schedStartTime, setSchedStartTime] = useState('07:30');
   const [schedEndTime, setSchedEndTime] = useState('09:30');
@@ -103,7 +104,9 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
   // Schedule Handlers
   const openAddSchedule = () => {
     setEditingSchedule(null);
-    setSchedExamId(exams[0]?.id || '');
+    const defaultEx = exams[0];
+    setSchedExamId(defaultEx?.id || '');
+    setSchedDuration(defaultEx?.duration_minutes || 60);
     setSchedDate(new Date().toISOString().slice(0, 10));
     setSchedStartTime('07:30');
     setSchedEndTime('09:30');
@@ -115,7 +118,9 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
 
   const openEditSchedule = (item: SchoolExamSchedule) => {
     setEditingSchedule(item);
+    const matchedEx = exams.find((ex) => ex.id === item.exam_id);
     setSchedExamId(item.exam_id);
+    setSchedDuration(matchedEx?.duration_minutes || 60);
     setSchedDate(item.exam_date);
     setSchedStartTime(item.start_time);
     setSchedEndTime(item.end_time);
@@ -138,6 +143,15 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
       showToast('Pilih paket ujian terlebih dahulu (buat di menu Data Ujian).');
       return;
     }
+
+    const customDuration = Math.max(5, Number(schedDuration) || chosenExam.duration_minutes || 60);
+    if (chosenExam.duration_minutes !== customDuration) {
+      tenantStore.saveExam({
+        ...chosenExam,
+        duration_minutes: customDuration,
+      });
+    }
+
     schoolAdminStore.saveExamSchedule({
       id: editingSchedule?.id,
       school_id: schoolId,
@@ -154,7 +168,11 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
     });
     setSchedules(schoolAdminStore.getExamSchedules(schoolId));
     setShowScheduleModal(false);
-    showToast(editingSchedule ? 'Jadwal ujian diperbarui.' : 'Jadwal ujian baru berhasil disimpan.');
+    showToast(
+      editingSchedule
+        ? `Jadwal & durasi (${customDuration} menit) diperbarui.`
+        : `Jadwal ujian baru (${customDuration} menit) berhasil disimpan.`
+    );
   };
 
   const handleConfirmDeleteSchedule = () => {
@@ -366,6 +384,8 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
                     </tr>
                   ) : (
                     schedules.map((item) => {
+                      const matchedExam = exams.find((ex) => ex.id === item.exam_id);
+                      const centralRule = tkaStore.getExamRuleByExamId(item.exam_id);
                       const classNames =
                         item.class_ids.length === 0
                           ? `Semua Kelas ${item.grade_level}`
@@ -382,10 +402,20 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
                             })}
                           </td>
                           <td className="py-2.5 px-3 font-mono text-slate-700">
-                            {item.start_time} - {item.end_time} WIB
+                            <div>{item.start_time} - {item.end_time} WIB</div>
+                            <div className="text-[10px] text-blue-600 font-semibold">
+                              Durasi: {matchedExam?.duration_minutes || 60} Menit
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
-                            <div className="font-bold text-slate-900">{item.exam_title}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-900">{item.exam_title}</span>
+                              {centralRule && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                  Paket Pusat
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-slate-500">
                               {item.subject_name || 'Umum'} • Kelas {item.grade_level}
                             </div>
@@ -672,20 +702,39 @@ export const SchoolManajemenUjianView: React.FC<SchoolManajemenUjianViewProps> =
               </button>
             </div>
             <form onSubmit={handleSaveSchedule} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">Paket Ujian *</label>
-                <select
-                  value={schedExamId}
-                  onChange={(e) => setSchedExamId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                  required
-                >
-                  {exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.title} ({ex.subject_name || 'Umum'} • Kelas {ex.grade_level})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-semibold mb-1">Paket Ujian *</label>
+                  <select
+                    value={schedExamId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSchedExamId(nextId);
+                      const nextEx = exams.find((x) => x.id === nextId);
+                      if (nextEx) setSchedDuration(nextEx.duration_minutes || 60);
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                    required
+                  >
+                    {exams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.title} ({ex.subject_name || 'Umum'} • Kelas {ex.grade_level})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Durasi Sekolah (Menit) *</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    required
+                    value={schedDuration}
+                    onChange={(e) => setSchedDuration(Math.max(5, Number(e.target.value) || 60))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-slate-900"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">

@@ -8,6 +8,7 @@ import {
   toDbUuid,
 } from '../../lib/supabase';
 import { schoolAdminStore, SchoolExamSchedule } from '../../lib/schoolAdminStore';
+import { tkaStore } from '../../lib/tkaStore';
 import { findStudentProfile } from '../../lib/accountUtils';
 import { TutWuriLogo } from '../common/TutWuriLogo';
 import {
@@ -214,6 +215,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     [schedules, activeExam]
   );
 
+  const activeCentralRule = useMemo(
+    () => (activeExam ? tkaStore.getExamRuleByExamId(activeExam.id) : null),
+    [activeExam]
+  );
+
   // Tahapan ANBK: Langsung mulai di Popup 1 ('confirm_data') saat login
   const [stage, setStage] = useState<StudentFlowStage>('confirm_data');
 
@@ -238,6 +244,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [finishChecked, setFinishChecked] = useState(false);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
+  const [tabSwitchCount, setTabSwitchCount] = useState<number>(0);
+  const [tabWarningBanner, setTabWarningBanner] = useState<string | null>(null);
   const [finalResultSummary, setFinalResultSummary] = useState<{
     answered: number;
     total: number;
@@ -521,6 +529,37 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     };
   }, [stage, schoolId, finalizeExamSubmission]);
 
+  // Pantau perpindahan tab/jendela jika paket ujian mewajibkan pengawasan fokus layar
+  useEffect(() => {
+    if (stage !== 'in_exam' || !activeCentralRule?.strict_fullscreen) return;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        setTabSwitchCount((prev) => {
+          const next = prev + 1;
+          const maxAllowed = activeCentralRule.max_violations || 3;
+          setTabWarningBanner(
+            `Peringatan (${next}/${maxAllowed}): Anda terdeteksi meninggalkan layar ujian. Tetap berada di halaman ujian selama tes berlangsung.`
+          );
+          tenantStore.addAuditLog({
+            school_id: schoolId,
+            user_id: user?.id || 'student',
+            user_role: 'student',
+            user_email: user?.email || '',
+            action: 'TAB_SWITCH_WARNING',
+            entity_type: 'EXAM_SESSION',
+            entity_id: activeExam?.id,
+            details: { count: next, max_violations: maxAllowed, exam_title: activeExam?.title },
+          });
+          return next;
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [stage, activeCentralRule, schoolId, user?.id, user?.email, activeExam?.id, activeExam?.title]);
+
   // POPUP 1 SUBMIT: Validasi Data Peserta + Token dari Admin Sekolah
   const handleConfirmParticipantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -566,29 +605,34 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
       return;
     }
 
+    const chosenExamRule = tkaStore.getExamRuleByExamId(chosenExam.id);
+    const tokenRequired = chosenExamRule ? chosenExamRule.require_token : true;
     const enteredToken = tokenInput.trim().toUpperCase();
-    if (!enteredToken) {
+
+    if (tokenRequired && !enteredToken) {
       setConfirmError('Silakan ketikkan Token yang dirilis oleh Admin Sekolah / Proktor.');
       return;
     }
 
-    // Validasi Token KHUSUS milik sekolah siswa sendiri
-    const latestTokens = tenantStore.getTokens(schoolId);
-    const validSchoolToken = latestTokens.find((t) => {
-      if (t.token_code.toUpperCase() !== enteredToken || !t.is_active) return false;
-      if (t.exam_id && t.exam_id !== chosenExam.id) return false;
-      if (t.valid_until) {
-        const exp = Date.parse(t.valid_until);
-        if (!Number.isNaN(exp) && exp <= Date.now()) return false;
-      }
-      return true;
-    });
+    if (enteredToken) {
+      // Validasi Token KHUSUS milik sekolah siswa sendiri
+      const latestTokens = tenantStore.getTokens(schoolId);
+      const validSchoolToken = latestTokens.find((t) => {
+        if (t.token_code.toUpperCase() !== enteredToken || !t.is_active) return false;
+        if (t.exam_id && t.exam_id !== chosenExam.id) return false;
+        if (t.valid_until) {
+          const exp = Date.parse(t.valid_until);
+          if (!Number.isNaN(exp) && exp <= Date.now()) return false;
+        }
+        return true;
+      });
 
-    if (!validSchoolToken) {
-      setConfirmError(
-        'Token tidak valid, tidak sesuai mata ujian, atau belum dirilis oleh Admin Sekolah Anda.'
-      );
-      return;
+      if (!validSchoolToken) {
+        setConfirmError(
+          'Token tidak valid, tidak sesuai mata ujian, atau belum dirilis oleh Admin Sekolah Anda.'
+        );
+        return;
+      }
     }
 
     setSelectedExamId(chosenExam.id);
@@ -675,6 +719,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     setShowQuestionDrawer(false);
     setShowFinishModal(false);
     setFinishChecked(false);
+    setTabSwitchCount(0);
+    setTabWarningBanner(null);
     setStage('in_exam');
 
     tenantStore.addAuditLog({
@@ -992,7 +1038,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
                   {/* 7. Token (Dirilis Admin Sekolah) */}
                   <div className="border-b border-slate-300 focus-within:border-[#0d6efd] transition-colors pt-0.5">
                     <label htmlFor="anbk-token-input" className="block text-xs font-bold text-[#0d6efd] mb-1">
-                      Token
+                      Token {activeCentralRule?.require_token === false ? '(Opsional)' : ''}
                     </label>
                     <input
                       id="anbk-token-input"
@@ -1000,7 +1046,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
                       maxLength={10}
                       value={tokenInput}
                       onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
-                      placeholder="Ketikkan token di sini"
+                      placeholder={
+                        activeCentralRule?.require_token === false
+                          ? 'Opsional — boleh dikosongkan jika tidak dibagikan proktor'
+                          : 'Ketikkan token di sini'
+                      }
                       autoComplete="off"
                       className="w-full pb-2 text-base sm:text-sm font-mono font-semibold tracking-wider text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 bg-transparent focus:outline-hidden uppercase min-h-[40px]"
                     />
@@ -1154,6 +1204,21 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
 
         {/* Scrollable Question Stage */}
         <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 pt-3 pb-24 space-y-3">
+          {tabWarningBanner && (
+            <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl flex items-start justify-between gap-2 text-xs text-rose-900 shadow-xs">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span className="font-semibold">{tabWarningBanner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTabWarningBanner(null)}
+                className="text-rose-500 hover:text-rose-700 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+          )}
           {examQuestions.length === 0 || !currentQuestion ? (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-4 mt-4">
               <div className="w-12 h-12 bg-blue-50 text-[#0d6efd] rounded-2xl flex items-center justify-center mx-auto">
@@ -1734,12 +1799,26 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
                 </span>
               </div>
             )}
-            {finalResultSummary && schoolSettings.allow_student_review_score && (
-              <div className="flex justify-between gap-2 tabular-nums">
-                <span className="text-slate-500">Nilai Akhir</span>
-                <span className="font-bold text-emerald-700">{finalResultSummary.score}</span>
-              </div>
-            )}
+            {(() => {
+              const showScoreNow = activeCentralRule
+                ? activeCentralRule.show_result_to_student
+                : schoolSettings.allow_student_review_score;
+
+              if (finalResultSummary && showScoreNow) {
+                return (
+                  <div className="flex justify-between gap-2 tabular-nums">
+                    <span className="text-slate-500">Nilai Akhir</span>
+                    <span className="font-bold text-emerald-700">{finalResultSummary.score}</span>
+                  </div>
+                );
+              }
+              return (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Status Nilai</span>
+                  <span className="font-semibold text-slate-700">Direkap oleh Sekolah / Pusat</span>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="space-y-2">

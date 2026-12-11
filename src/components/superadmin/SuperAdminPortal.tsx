@@ -35,13 +35,10 @@ import {
   CheckCircle,
   XCircle,
   Layers,
-  KeyRound,
   FileText,
   UserCheck,
   Plus,
   Send,
-  ChevronDown,
-  Database,
   ShieldAlert,
   ClipboardList,
   ClipboardCheck,
@@ -54,28 +51,16 @@ import {
   Activity,
   Megaphone,
   Shield,
-  LogIn,
   HardDrive,
 } from 'lucide-react';
 
 export const SuperAdminPortal: React.FC = () => {
   const { logout, user } = useAuth();
 
-  // Navigation State
+  // Navigation State (8 menu utama datar tanpa akordion berlapis)
   const [activeMenu, setActiveMenu] = useState<string>('dashboard');
   const [activeSubMenu, setActiveSubMenu] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
-  const [dataMasterExpanded, setDataMasterExpanded] = useState<boolean>(false);
-  const [userMgmtExpanded, setUserMgmtExpanded] = useState<boolean>(false);
-  const [examMgmtExpanded, setExamMgmtExpanded] = useState<boolean>(false);
-  const [bankSoalExpanded, setBankSoalExpanded] = useState<boolean>(false);
-  const [calendarExpanded, setCalendarExpanded] = useState<boolean>(false);
-  const [monitoringExpanded, setMonitoringExpanded] = useState<boolean>(false);
-  const [resultsExpanded, setResultsExpanded] = useState<boolean>(false);
-  const [securityExpanded, setSecurityExpanded] = useState<boolean>(false);
-  const [infoExpanded, setInfoExpanded] = useState<boolean>(false);
-  const [logsExpanded, setLogsExpanded] = useState<boolean>(false);
-  const [settingsExpanded, setSettingsExpanded] = useState<boolean>(false);
 
   const systemSettings = tkaStore.getSystemSettings();
 
@@ -117,76 +102,118 @@ export const SuperAdminPortal: React.FC = () => {
   const totalAlertCount = pendingCount + openTicketCount + pendingPermCount;
 
   const navigateTo = (menu: string, sub = '') => {
-    // Map legacy routes cleanly to the restructured parent menu & submenu
-    if (menu === 'kelola_sekolah') {
-      setActiveMenu('data_master');
-      setActiveSubMenu('kelola_sekolah');
-      setDataMasterExpanded(true);
+    // 1. Beranda
+    if (menu === 'dashboard') {
+      setActiveMenu('dashboard');
+      setActiveSubMenu('');
       return;
     }
-    if (menu === 'verifikasi_pendaftaran') {
-      setActiveMenu('data_master');
-      setActiveSubMenu('verifikasi_pendaftaran');
-      setDataMasterExpanded(true);
+
+    // 2. Verifikasi Sekolah (Menu Mandiri)
+    if (menu === 'verifikasi_sekolah' || menu === 'verifikasi_pendaftaran') {
+      setActiveMenu('verifikasi_sekolah');
+      setActiveSubMenu('');
       return;
     }
-    if (menu === 'data_peserta' || menu === 'peserta') {
-      setActiveMenu('data_master');
-      setActiveSubMenu('data_peserta');
-      setDataMasterExpanded(true);
+
+    // 3. Sekolah & Pengguna (termasuk rute lama)
+    if (
+      menu === 'sekolah_pengguna' ||
+      menu === 'data_master' ||
+      menu === 'manajemen_pengguna' ||
+      menu === 'kelola_sekolah' ||
+      menu === 'data_peserta' ||
+      menu === 'peserta' ||
+      menu === 'pengaturan_akun'
+    ) {
+      if (sub === 'verifikasi_pendaftaran') {
+        setActiveMenu('verifikasi_sekolah');
+        setActiveSubMenu('');
+        return;
+      }
+      setActiveMenu('sekolah_pengguna');
+      if (menu === 'kelola_sekolah') setActiveSubMenu('kelola_sekolah');
+      else if (menu === 'data_peserta' || menu === 'peserta') setActiveSubMenu('data_peserta');
+      else if (menu === 'pengaturan_akun') setActiveSubMenu('pengaturan_akun');
+      else if (menu === 'manajemen_pengguna') setActiveSubMenu(sub || 'data_pengguna');
+      else setActiveSubMenu(sub || 'data_sekolah');
       return;
     }
-    if (menu === 'pengaturan_akun') {
-      setActiveMenu('manajemen_pengguna');
-      setActiveSubMenu('pengaturan_akun');
-      setUserMgmtExpanded(true);
+
+    // 4. Bank Soal Pusat
+    if (menu === 'bank_soal_pusat') {
+      setActiveMenu('bank_soal_pusat');
+      setActiveSubMenu(sub || 'paket_soal');
       return;
     }
-    if (menu === 'administrasi_pusat' || menu === 'adm_token') {
-      setActiveMenu('monitoring_platform');
-      setActiveSubMenu('monitoring_ujian');
-      setMonitoringExpanded(true);
+
+    // 5. Paket & Jadwal Ujian
+    if (menu === 'paket_ujian' || menu === 'manajemen_ujian' || menu === 'kalender_ujian') {
+      setActiveMenu('paket_ujian');
+      if (sub === 'konfigurasi_ujian' || sub === 'konfigurasi') {
+        setActiveSubMenu('paket_ujian');
+      } else if (menu === 'kalender_ujian') {
+        setActiveSubMenu(sub || 'periode_ujian');
+      } else {
+        setActiveSubMenu(sub || 'paket_ujian');
+      }
       return;
     }
-    if (menu === 'rekap_laporan' || menu === 'monitoring_nasional' || menu === 'rekap_nasional') {
-      setActiveMenu('hasil_analisis');
-      setActiveSubMenu('rekapitulasi_hasil');
-      setResultsExpanded(true);
+
+    // 6. Pantau & Hasil Ujian
+    if (
+      menu === 'pantau_hasil' ||
+      menu === 'monitoring_platform' ||
+      menu === 'hasil_analisis' ||
+      menu === 'administrasi_pusat' ||
+      menu === 'adm_token' ||
+      menu === 'rekap_laporan' ||
+      menu === 'monitoring_nasional' ||
+      menu === 'rekap_nasional'
+    ) {
+      setActiveMenu('pantau_hasil');
+      if (menu === 'administrasi_pusat' || menu === 'adm_token') {
+        setActiveSubMenu('monitoring_ujian');
+      } else if (menu === 'rekap_laporan' || menu === 'monitoring_nasional' || menu === 'rekap_nasional') {
+        setActiveSubMenu('rekapitulasi_hasil');
+      } else if (menu === 'monitoring_platform') {
+        setActiveSubMenu(sub || 'monitoring_ujian');
+      } else if (menu === 'hasil_analisis') {
+        setActiveSubMenu(sub || 'rekapitulasi_hasil');
+      } else {
+        setActiveSubMenu(sub || 'monitoring_ujian');
+      }
       return;
     }
-    if (menu === 'keamanan_multitenant' || menu === 'multitenant_schools') {
-      setActiveMenu('keamanan_sistem');
-      setActiveSubMenu('keamanan_multitenant');
-      setSecurityExpanded(true);
+
+    // 7. Pengumuman & Bantuan
+    if (menu === 'pengumuman_bantuan' || menu === 'informasi_pengumuman' || menu === 'tiket_bantuan') {
+      setActiveMenu('pengumuman_bantuan');
+      if (menu === 'tiket_bantuan') setActiveSubMenu('tiket_bantuan');
+      else setActiveSubMenu(sub || 'pengumuman');
       return;
     }
-    if (menu === 'tiket_bantuan') {
-      setActiveMenu('informasi_pengumuman');
-      setActiveSubMenu('tiket_bantuan');
-      setInfoExpanded(true);
-      return;
-    }
-    if (menu === 'kontrol_ai') {
+
+    // 8. Pengaturan & Keamanan
+    if (
+      menu === 'pengaturan_sistem' ||
+      menu === 'kontrol_ai' ||
+      menu === 'keamanan_sistem' ||
+      menu === 'keamanan_multitenant' ||
+      menu === 'multitenant_schools' ||
+      menu === 'log_aktivitas'
+    ) {
       setActiveMenu('pengaturan_sistem');
-      setActiveSubMenu('kontrol_ai');
-      setSettingsExpanded(true);
+      if (menu === 'kontrol_ai') setActiveSubMenu('kontrol_ai');
+      else if (menu === 'keamanan_multitenant' || menu === 'multitenant_schools') setActiveSubMenu('keamanan_multitenant');
+      else if (menu === 'keamanan_sistem') setActiveSubMenu(sub || 'kebijakan_keamanan');
+      else if (menu === 'log_aktivitas') setActiveSubMenu(sub || 'log_login');
+      else setActiveSubMenu(sub || 'identitas_aplikasi');
       return;
     }
 
-    setActiveMenu(menu);
-    setActiveSubMenu(sub);
-
-    if (menu === 'data_master') setDataMasterExpanded(true);
-    if (menu === 'manajemen_pengguna') setUserMgmtExpanded(true);
-    if (menu === 'manajemen_ujian') setExamMgmtExpanded(true);
-    if (menu === 'bank_soal_pusat') setBankSoalExpanded(true);
-    if (menu === 'kalender_ujian') setCalendarExpanded(true);
-    if (menu === 'monitoring_platform') setMonitoringExpanded(true);
-    if (menu === 'hasil_analisis') setResultsExpanded(true);
-    if (menu === 'keamanan_sistem') setSecurityExpanded(true);
-    if (menu === 'informasi_pengumuman') setInfoExpanded(true);
-    if (menu === 'log_aktivitas') setLogsExpanded(true);
-    if (menu === 'pengaturan_sistem') setSettingsExpanded(true);
+    setActiveMenu('dashboard');
+    setActiveSubMenu('');
   };
 
   const showToast = (msg: string) => {
@@ -388,1081 +415,633 @@ export const SuperAdminPortal: React.FC = () => {
               </button>
             </div>
 
-            {/* Navigation Menu List */}
-            <nav className="p-2 space-y-1 text-xs">
-              {/* SECTION 1: PENGAWASAN & DATA MASTER */}
+            {/* Navigation Menu List — 8 Menu Datar Praktis */}
+            <nav className="p-2.5 space-y-1 text-xs">
+              {/* SECTION 1: MENU UTAMA */}
               <div className="px-3 pt-2 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                PENGAWASAN & DATA MASTER
+                MENU UTAMA
               </div>
 
-              {/* Dashboard */}
+              {/* 1. Beranda */}
               <button
                 onClick={() => navigateTo('dashboard')}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
                   activeMenu === 'dashboard'
-                    ? 'bg-blue-50 text-blue-700 font-bold'
-                    : 'text-slate-700 hover:bg-slate-50'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <LayoutDashboard className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span className="leading-snug break-words">Dashboard</span>
+                  <LayoutDashboard className={`w-4 h-4 shrink-0 ${activeMenu === 'dashboard' ? 'text-white' : 'text-blue-600'}`} />
+                  <span className="truncate">Beranda</span>
                 </div>
               </button>
 
-              {/* Manajemen Sekolah */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'data_master') {
-                      navigateTo('data_master', 'data_sekolah');
-                    } else {
-                      setDataMasterExpanded(!dataMasterExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'data_master'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Database className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Manajemen Sekolah</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {pendingCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
-                        {pendingCount}
-                      </span>
-                    )}
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                        dataMasterExpanded ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {dataMasterExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('data_master', 'data_sekolah')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'data_master' &&
-                        (activeSubMenu === 'data_sekolah' || activeSubMenu === 'schools' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Data Sekolah</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'data_master' &&
-                          (activeSubMenu === 'data_sekolah' || activeSubMenu === 'schools' || !activeSubMenu)
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {schools.length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('data_master', 'data_peserta')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'data_master' &&
-                        (activeSubMenu === 'data_peserta' || activeSubMenu === 'students')
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Users className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Data Peserta</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'data_master' &&
-                          (activeSubMenu === 'data_peserta' || activeSubMenu === 'students')
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {students.length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('data_master', 'verifikasi_pendaftaran')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'data_master' && activeSubMenu === 'verifikasi_pendaftaran'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Verifikasi Pendaftaran</span>
-                      </div>
-                      {pendingCount > 0 && (
-                        <span
-                          className={`text-[10px] font-mono ${
-                            activeMenu === 'data_master' && activeSubMenu === 'verifikasi_pendaftaran'
-                              ? 'text-blue-100 font-bold'
-                              : 'text-amber-600 font-bold'
-                          }`}
-                        >
-                          {pendingCount}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('data_master', 'kelola_sekolah')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'data_master' && activeSubMenu === 'kelola_sekolah'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sliders className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kelola Sekolah</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Manajemen Pengguna */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'manajemen_pengguna') {
-                      navigateTo('manajemen_pengguna', 'data_pengguna');
-                    } else {
-                      setUserMgmtExpanded(!userMgmtExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'manajemen_pengguna'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Manajemen Pengguna</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      userMgmtExpanded ? 'rotate-180' : ''
+              {/* 2. Verifikasi Sekolah (Menu Mandiri) */}
+              <button
+                onClick={() => navigateTo('verifikasi_sekolah')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'verifikasi_sekolah'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <ShieldCheck className={`w-4 h-4 shrink-0 ${activeMenu === 'verifikasi_sekolah' ? 'text-white' : 'text-amber-600'}`} />
+                  <span className="truncate">Verifikasi Sekolah</span>
+                </div>
+                {pendingCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      activeMenu === 'verifikasi_sekolah'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-amber-500 text-slate-950'
                     }`}
-                  />
-                </button>
-
-                {userMgmtExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('manajemen_pengguna', 'data_pengguna')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'manajemen_pengguna' &&
-                        (activeSubMenu === 'data_pengguna' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Data Pengguna</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'manajemen_pengguna' &&
-                          (activeSubMenu === 'data_pengguna' || !activeSubMenu)
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tenantStore.getProfiles().length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('manajemen_pengguna', 'pengaturan_akun')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'manajemen_pengguna' && activeSubMenu === 'pengaturan_akun'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <UserCog className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Akun Superadmin</span>
-                      </div>
-                    </button>
-                  </div>
+                  >
+                    {pendingCount}
+                  </span>
                 )}
-              </div>
+              </button>
 
-              {/* Monitoring Platform */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'monitoring_platform') {
-                      navigateTo('monitoring_platform', 'monitoring_sekolah');
-                    } else {
-                      setMonitoringExpanded(!monitoringExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'monitoring_platform'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
+              {/* 3. Sekolah & Pengguna */}
+              <button
+                onClick={() => navigateTo('sekolah_pengguna', 'data_sekolah')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'sekolah_pengguna'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Building2 className={`w-4 h-4 shrink-0 ${activeMenu === 'sekolah_pengguna' ? 'text-white' : 'text-blue-600'}`} />
+                  <span className="truncate">Sekolah & Pengguna</span>
+                </div>
+                <span
+                  className={`text-[10px] font-mono shrink-0 ${
+                    activeMenu === 'sekolah_pengguna' ? 'text-blue-100 font-bold' : 'text-slate-400'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Radio className="w-4 h-4 text-rose-500 shrink-0" />
-                    <span className="leading-snug break-words">Monitoring Platform</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                        monitoringExpanded ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </div>
-                </button>
+                  {schools.length}
+                </span>
+              </button>
 
-                {monitoringExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('monitoring_platform', 'monitoring_sekolah')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'monitoring_platform' &&
-                        (activeSubMenu === 'monitoring_sekolah' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Monitoring Sekolah</span>
-                      </div>
-                    </button>
+              {/* 4. Bank Soal Pusat */}
+              <button
+                onClick={() => navigateTo('bank_soal_pusat', 'paket_soal')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'bank_soal_pusat'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <BookOpen className={`w-4 h-4 shrink-0 ${activeMenu === 'bank_soal_pusat' ? 'text-white' : 'text-indigo-600'}`} />
+                  <span className="truncate">Bank Soal Pusat</span>
+                </div>
+                <span
+                  className={`text-[10px] font-mono shrink-0 ${
+                    activeMenu === 'bank_soal_pusat' ? 'text-blue-100 font-bold' : 'text-slate-400'
+                  }`}
+                >
+                  {tkaStore.getCentralQuestionPackages().length}
+                </span>
+              </button>
 
-                    <button
-                      onClick={() => navigateTo('monitoring_platform', 'monitoring_ujian')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'monitoring_platform' && activeSubMenu === 'monitoring_ujian'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Radio className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Monitoring Pelaksanaan Ujian</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
+              {/* 5. Paket & Jadwal Ujian */}
+              <button
+                onClick={() => navigateTo('paket_ujian', 'paket_ujian')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'paket_ujian'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <ClipboardList className={`w-4 h-4 shrink-0 ${activeMenu === 'paket_ujian' ? 'text-white' : 'text-emerald-600'}`} />
+                  <span className="truncate">Paket & Jadwal Ujian</span>
+                </div>
+                <span
+                  className={`text-[10px] font-mono shrink-0 ${
+                    activeMenu === 'paket_ujian' ? 'text-blue-100 font-bold' : 'text-slate-400'
+                  }`}
+                >
+                  {tkaStore.getCentralExams().length}
+                </span>
+              </button>
 
-              {/* SECTION 2: AKADEMIK & OPERASIONAL UJIAN */}
+              {/* 6. Pantau & Hasil Ujian */}
+              <button
+                onClick={() => navigateTo('pantau_hasil', 'monitoring_ujian')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'pantau_hasil'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <BarChart3 className={`w-4 h-4 shrink-0 ${activeMenu === 'pantau_hasil' ? 'text-white' : 'text-rose-500'}`} />
+                  <span className="truncate">Pantau & Hasil Ujian</span>
+                </div>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${activeMenu === 'pantau_hasil' ? 'bg-emerald-300' : 'bg-rose-500 animate-pulse'}`} />
+              </button>
+
+              {/* SECTION 2: DUKUNGAN & SISTEM */}
               <div className="px-3 pt-4 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                AKADEMIK & OPERASIONAL UJIAN
+                DUKUNGAN & SISTEM
               </div>
 
-              {/* Bank Soal Pusat (Menggantikan Rekap dan Laporan) */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'bank_soal_pusat') {
-                      navigateTo('bank_soal_pusat', 'mata_pelajaran');
-                    } else {
-                      setBankSoalExpanded(!bankSoalExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'bank_soal_pusat'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Bank Soal Pusat</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      bankSoalExpanded ? 'rotate-180' : ''
+              {/* 7. Pengumuman & Bantuan */}
+              <button
+                onClick={() => navigateTo('pengumuman_bantuan', 'pengumuman')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'pengumuman_bantuan'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Megaphone className={`w-4 h-4 shrink-0 ${activeMenu === 'pengumuman_bantuan' ? 'text-white' : 'text-blue-600'}`} />
+                  <span className="truncate">Pengumuman & Bantuan</span>
+                </div>
+                {openTicketCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      activeMenu === 'pengumuman_bantuan'
+                        ? 'bg-white text-blue-700'
+                        : 'bg-red-500 text-white'
                     }`}
-                  />
-                </button>
-
-                {bankSoalExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('bank_soal_pusat', 'mata_pelajaran')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'bank_soal_pusat' &&
-                        (activeSubMenu === 'mata_pelajaran' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Mata Pelajaran</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'bank_soal_pusat' &&
-                          (activeSubMenu === 'mata_pelajaran' || !activeSubMenu)
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tenantStore.getSubjects().length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('bank_soal_pusat', 'kategori_soal')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'bank_soal_pusat' && activeSubMenu === 'kategori_soal'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Tag className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kategori Soal</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'bank_soal_pusat' && activeSubMenu === 'kategori_soal'
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tkaStore.getQuestionCategories().length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('bank_soal_pusat', 'kumpulan_soal')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'bank_soal_pusat' && activeSubMenu === 'kumpulan_soal'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Layers className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kumpulan Soal</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'bank_soal_pusat' && activeSubMenu === 'kumpulan_soal'
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tkaStore.getCentralQuestions().length}
-                      </span>
-                    </button>
-                  </div>
+                  >
+                    {openTicketCount}
+                  </span>
                 )}
-              </div>
+              </button>
 
-              {/* Manajemen Ujian */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'manajemen_ujian') {
-                      navigateTo('manajemen_ujian', 'jenis_ujian');
-                    } else {
-                      setExamMgmtExpanded(!examMgmtExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'manajemen_ujian'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <ClipboardList className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Manajemen Ujian</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      examMgmtExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {examMgmtExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('manajemen_ujian', 'jenis_ujian')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'manajemen_ujian' &&
-                        (activeSubMenu === 'jenis_ujian' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Tag className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Jenis Ujian</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'manajemen_ujian' &&
-                          (activeSubMenu === 'jenis_ujian' || !activeSubMenu)
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tkaStore.getExamTypes().length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('manajemen_ujian', 'konfigurasi_ujian')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'manajemen_ujian' && activeSubMenu === 'konfigurasi_ujian'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sliders className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Konfigurasi Ujian</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'manajemen_ujian' && activeSubMenu === 'konfigurasi_ujian'
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tkaStore.getExamConfigs().length}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Kalender Ujian */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'kalender_ujian') {
-                      navigateTo('kalender_ujian', 'periode_ujian');
-                    } else {
-                      setCalendarExpanded(!calendarExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'kalender_ujian'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <CalendarRange className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Kalender Ujian</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      calendarExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {calendarExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('kalender_ujian', 'periode_ujian')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'kalender_ujian' &&
-                        (activeSubMenu === 'periode_ujian' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CalendarRange className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Periode Ujian</span>
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          activeMenu === 'kalender_ujian' &&
-                          (activeSubMenu === 'periode_ujian' || !activeSubMenu)
-                            ? 'text-blue-100 font-bold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {tkaStore.getExamPeriods().length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('kalender_ujian', 'kalender_akademik')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'kalender_ujian' && activeSubMenu === 'kalender_akademik'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Calendar className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kalender Akademik Ujian</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Hasil dan Analisis */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'hasil_analisis') {
-                      navigateTo('hasil_analisis', 'rekapitulasi_hasil');
-                    } else {
-                      setResultsExpanded(!resultsExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'hasil_analisis'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <BarChart3 className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Hasil dan Analisis</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      resultsExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {resultsExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('hasil_analisis', 'rekapitulasi_hasil')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'hasil_analisis' &&
-                        (activeSubMenu === 'rekapitulasi_hasil' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Rekapitulasi Hasil</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('hasil_analisis', 'analisis_nilai')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'hasil_analisis' && activeSubMenu === 'analisis_nilai'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Analisis Nilai</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('hasil_analisis', 'analisis_butir_soal')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'hasil_analisis' && activeSubMenu === 'analisis_butir_soal'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Analisis Butir Soal</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* SECTION 3: KEAMANAN, INFORMASI & SISTEM */}
-              <div className="px-3 pt-4 pb-1 text-[10px] font-bold tracking-wider text-purple-700 uppercase flex items-center justify-between">
-                <span>KEAMANAN, INFORMASI & SISTEM</span>
-              </div>
-
-              {/* Keamanan Sistem */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'keamanan_sistem') {
-                      navigateTo('keamanan_sistem', 'kebijakan_keamanan');
-                    } else {
-                      setSecurityExpanded(!securityExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'keamanan_sistem'
-                      ? 'bg-purple-100 text-purple-900 font-bold'
-                      : 'text-slate-700 hover:bg-purple-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Shield className="w-4 h-4 text-purple-600 shrink-0" />
-                    <span className="leading-snug break-words">Keamanan Sistem</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      securityExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {securityExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-purple-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('keamanan_sistem', 'kebijakan_keamanan')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'keamanan_sistem' &&
-                        (activeSubMenu === 'kebijakan_keamanan' || !activeSubMenu)
-                          ? 'bg-purple-700 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-purple-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Shield className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kebijakan Keamanan</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('keamanan_sistem', 'riwayat_insiden')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'keamanan_sistem' && activeSubMenu === 'riwayat_insiden'
-                          ? 'bg-purple-700 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-purple-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Riwayat Insiden</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('keamanan_sistem', 'keamanan_multitenant')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'keamanan_sistem' && activeSubMenu === 'keamanan_multitenant'
-                          ? 'bg-purple-700 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-purple-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Layers className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Keamanan Multi-Tenant</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Informasi dan Pengumuman */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'informasi_pengumuman') {
-                      navigateTo('informasi_pengumuman', 'pengumuman');
-                    } else {
-                      setInfoExpanded(!infoExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'informasi_pengumuman'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Megaphone className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="leading-snug break-words">Informasi dan Pengumuman</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {openTicketCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">
-                        {openTicketCount}
-                      </span>
-                    )}
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                        infoExpanded ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {infoExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('informasi_pengumuman', 'pengumuman')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'informasi_pengumuman' &&
-                        (activeSubMenu === 'pengumuman' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Pengumuman</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('informasi_pengumuman', 'panduan_bantuan')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'informasi_pengumuman' && activeSubMenu === 'panduan_bantuan'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Panduan dan Bantuan</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('informasi_pengumuman', 'tiket_bantuan')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'informasi_pengumuman' && activeSubMenu === 'tiket_bantuan'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Ticket className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Tiket Bantuan Sekolah</span>
-                      </div>
-                      {openTicketCount > 0 && (
-                        <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                            activeMenu === 'informasi_pengumuman' && activeSubMenu === 'tiket_bantuan'
-                              ? 'bg-white text-blue-700'
-                              : 'bg-red-500 text-white'
-                          }`}
-                        >
-                          {openTicketCount}
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Log Aktivitas */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'log_aktivitas') {
-                      navigateTo('log_aktivitas', 'log_login');
-                    } else {
-                      setLogsExpanded(!logsExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'log_aktivitas'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Activity className="w-4 h-4 text-slate-600 shrink-0" />
-                    <span className="leading-snug break-words">Log Aktivitas</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      logsExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {logsExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('log_aktivitas', 'log_login')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'log_aktivitas' &&
-                        (activeSubMenu === 'log_login' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <LogIn className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Log Login</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('log_aktivitas', 'log_pengguna')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'log_aktivitas' && activeSubMenu === 'log_pengguna'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Activity className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Log Aktivitas Pengguna</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('log_aktivitas', 'log_perubahan_data')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'log_aktivitas' && activeSubMenu === 'log_perubahan_data'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Database className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Log Perubahan Data</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Pengaturan Sistem */}
-              <div className="space-y-0.5">
-                <button
-                  onClick={() => {
-                    if (activeMenu !== 'pengaturan_sistem') {
-                      navigateTo('pengaturan_sistem', 'identitas_aplikasi');
-                    } else {
-                      setSettingsExpanded(!settingsExpanded);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition ${
-                    activeMenu === 'pengaturan_sistem'
-                      ? 'bg-blue-50 text-blue-800 font-bold'
-                      : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Settings className="w-4 h-4 text-slate-600 shrink-0" />
-                    <span className="leading-snug break-words">Pengaturan Sistem</span>
-                  </div>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
-                      settingsExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {settingsExpanded && (
-                  <div className="pl-6 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-4 my-0.5">
-                    <button
-                      onClick={() => navigateTo('pengaturan_sistem', 'identitas_aplikasi')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'pengaturan_sistem' &&
-                        (activeSubMenu === 'identitas_aplikasi' || !activeSubMenu)
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Identitas Aplikasi</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('pengaturan_sistem', 'konfigurasi_umum')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'pengaturan_sistem' && activeSubMenu === 'konfigurasi_umum'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sliders className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Konfigurasi Umum</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('pengaturan_sistem', 'kontrol_ai')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'pengaturan_sistem' && activeSubMenu === 'kontrol_ai'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Kontrol Layanan AI</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('pengaturan_sistem', 'penyimpanan_backup')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'pengaturan_sistem' && activeSubMenu === 'penyimpanan_backup'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <HardDrive className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Penyimpanan dan Backup</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => navigateTo('pengaturan_sistem', 'notifikasi_sistem')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'pengaturan_sistem' && activeSubMenu === 'notifikasi_sistem'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Bell className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Notifikasi Sistem</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
+              {/* 8. Pengaturan & Keamanan */}
+              <button
+                onClick={() => navigateTo('pengaturan_sistem', 'identitas_aplikasi')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition ${
+                  activeMenu === 'pengaturan_sistem'
+                    ? 'bg-slate-800 text-white font-bold shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Settings className={`w-4 h-4 shrink-0 ${activeMenu === 'pengaturan_sistem' ? 'text-white' : 'text-slate-600'}`} />
+                  <span className="truncate">Pengaturan & Keamanan</span>
+                </div>
+              </button>
             </nav>
           </aside>
         )}
 
         {/* 3. CENTER / MAIN VIEW AREA */}
         <main className="flex-1 p-4 sm:p-6 lg:p-7 overflow-y-auto max-w-7xl w-full mx-auto">
+          {/* 1. BERANDA */}
           {activeMenu === 'dashboard' && (
             <TkaDashboardView onNavigate={(menu, sub) => navigateTo(menu, sub)} />
           )}
 
-          {activeMenu === 'data_master' && activeSubMenu === 'verifikasi_pendaftaran' && (
+          {/* 2. VERIFIKASI SEKOLAH (MENU MANDIRI) */}
+          {activeMenu === 'verifikasi_sekolah' && (
             <TkaVerifikasiPendaftaranView onSchoolApproved={() => {}} />
           )}
 
-          {activeMenu === 'data_master' && activeSubMenu === 'kelola_sekolah' && (
-            <TkaKelolaSekolahView />
+          {/* 3. SEKOLAH & PENGGUNA */}
+          {activeMenu === 'sekolah_pengguna' && (
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 tracking-tight">Sekolah & Pengguna</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Kelola satuan pendidikan aktif, data peserta didik, daftar akun proktor/admin, dan akun Superadmin.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    onClick={() => setActiveSubMenu('data_sekolah')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'data_sekolah' || !activeSubMenu
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Data Sekolah ({schools.length})</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('kelola_sekolah')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'kelola_sekolah'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>Kelola Sekolah</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('data_peserta')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'data_peserta'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Data Peserta ({students.length})</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('data_pengguna')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'data_pengguna'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>Data Pengguna</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('pengaturan_akun')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'pengaturan_akun'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <UserCog className="w-3.5 h-3.5" />
+                    <span>Akun Superadmin</span>
+                  </button>
+                </div>
+              </div>
+
+              {activeSubMenu === 'kelola_sekolah' && <TkaKelolaSekolahView />}
+              {activeSubMenu === 'pengaturan_akun' && <TkaPengaturanAkunView />}
+              {activeSubMenu === 'data_pengguna' && (
+                <TkaDataMasterView
+                  subTab="data_pengguna"
+                  standaloneSection="manajemen_pengguna"
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
+                />
+              )}
+              {activeSubMenu !== 'kelola_sekolah' &&
+                activeSubMenu !== 'pengaturan_akun' &&
+                activeSubMenu !== 'data_pengguna' && (
+                  <TkaDataMasterView
+                    subTab={activeSubMenu || 'data_sekolah'}
+                    hideTopBar
+                    onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
+                  />
+                )}
+            </div>
           )}
 
-          {activeMenu === 'data_master' &&
-            activeSubMenu !== 'verifikasi_pendaftaran' &&
-            activeSubMenu !== 'kelola_sekolah' && (
-              <TkaDataMasterView
-                subTab={activeSubMenu || 'data_sekolah'}
-                onNavigate={(sub) => navigateTo('data_master', sub)}
-              />
-            )}
-
-          {activeMenu === 'manajemen_pengguna' && activeSubMenu === 'pengaturan_akun' && (
-            <TkaPengaturanAkunView />
-          )}
-
-          {activeMenu === 'manajemen_pengguna' && activeSubMenu !== 'pengaturan_akun' && (
-            <TkaDataMasterView
-              subTab="data_pengguna"
-              standaloneSection="manajemen_pengguna"
-              onNavigate={() => navigateTo('manajemen_pengguna', 'data_pengguna')}
-            />
-          )}
-
-          {activeMenu === 'manajemen_ujian' && (
-            <TkaManajemenUjianView
-              subTab={activeSubMenu || 'jenis_ujian'}
-              onNavigate={(sub) => {
-                if (sub === 'periode_ujian') {
-                  navigateTo('kalender_ujian', 'periode_ujian');
-                } else {
-                  navigateTo('manajemen_ujian', sub);
-                }
-              }}
-            />
-          )}
-
+          {/* 4. BANK SOAL PUSAT */}
           {activeMenu === 'bank_soal_pusat' && (
             <TkaBankSoalPusatView
-              subTab={activeSubMenu || 'mata_pelajaran'}
+              subTab={activeSubMenu || 'paket_soal'}
               onNavigate={(sub) => navigateTo('bank_soal_pusat', sub)}
             />
           )}
 
-          {activeMenu === 'kalender_ujian' && (
-            <TkaKalenderUjianView
-              subTab={activeSubMenu || 'periode_ujian'}
-              onNavigate={(sub) => navigateTo('kalender_ujian', sub)}
-            />
+          {/* 5. PAKET & JADWAL UJIAN */}
+          {activeMenu === 'paket_ujian' && (
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 tracking-tight">Paket & Jadwal Ujian</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Rakit paket ujian dari Bank Soal Pusat, atur kebijakan hasil siswa, terbitkan ke sekolah, dan kelola kalender ujian.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    onClick={() => setActiveSubMenu('paket_ujian')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'paket_ujian' || !activeSubMenu
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ClipboardList className="w-3.5 h-3.5" />
+                    <span>Paket Ujian</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('jenis_ujian')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'jenis_ujian'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Jenis Ujian</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('periode_ujian')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'periode_ujian'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <CalendarRange className="w-3.5 h-3.5" />
+                    <span>Periode Ujian</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('kalender_akademik')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'kalender_akademik'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Kalender Akademik</span>
+                  </button>
+                </div>
+              </div>
+
+              {activeSubMenu === 'kalender_akademik' ? (
+                <TkaKalenderUjianView
+                  subTab="kalender_akademik"
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('paket_ujian', sub)}
+                />
+              ) : (
+                <TkaManajemenUjianView
+                  subTab={activeSubMenu || 'paket_ujian'}
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('paket_ujian', sub)}
+                />
+              )}
+            </div>
           )}
 
-          {activeMenu === 'monitoring_platform' && (
-            <TkaMonitoringPlatformView
-              subTab={activeSubMenu || 'monitoring_sekolah'}
-              onNavigate={(sub) => navigateTo('monitoring_platform', sub)}
-            />
+          {/* 6. PANTAU & HASIL UJIAN */}
+          {activeMenu === 'pantau_hasil' && (
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 tracking-tight">Pantau & Hasil Ujian</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Pantau keaktifan sekolah, sesi ujian siswa secara real-time, rekapitulasi nilai, serta analisis butir soal.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    onClick={() => setActiveSubMenu('monitoring_ujian')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'monitoring_ujian' || !activeSubMenu
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>Pelaksanaan Ujian</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('monitoring_sekolah')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'monitoring_sekolah'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Monitoring Sekolah</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('rekapitulasi_hasil')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'rekapitulasi_hasil'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Rekapitulasi Hasil</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('analisis_nilai')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'analisis_nilai'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    <span>Analisis Nilai</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('analisis_butir_soal')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'analisis_butir_soal'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>Analisis Butir Soal</span>
+                  </button>
+                </div>
+              </div>
+
+              {activeSubMenu === 'rekapitulasi_hasil' ||
+              activeSubMenu === 'analisis_nilai' ||
+              activeSubMenu === 'analisis_butir_soal' ? (
+                <TkaHasilAnalisisView
+                  subTab={activeSubMenu}
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('pantau_hasil', sub)}
+                />
+              ) : (
+                <TkaMonitoringPlatformView
+                  subTab={activeSubMenu === 'monitoring_sekolah' ? 'monitoring_sekolah' : 'monitoring_ujian'}
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('pantau_hasil', sub)}
+                />
+              )}
+            </div>
           )}
 
-          {activeMenu === 'hasil_analisis' && (
-            <TkaHasilAnalisisView
-              subTab={activeSubMenu || 'rekapitulasi_hasil'}
-              onNavigate={(sub) => navigateTo('hasil_analisis', sub)}
-            />
-          )}
-
-          {activeMenu === 'keamanan_sistem' && (
-            <TkaKeamananSistemView
-              subTab={activeSubMenu || 'kebijakan_keamanan'}
-              onNavigate={(sub) => navigateTo('keamanan_sistem', sub)}
-            />
-          )}
-
-          {activeMenu === 'informasi_pengumuman' && (
+          {/* 7. PENGUMUMAN & BANTUAN */}
+          {activeMenu === 'pengumuman_bantuan' && (
             <TkaInformasiPengumumanView
               subTab={activeSubMenu || 'pengumuman'}
-              onNavigate={(sub) => navigateTo('informasi_pengumuman', sub)}
+              onNavigate={(sub) => navigateTo('pengumuman_bantuan', sub)}
             />
           )}
 
-          {activeMenu === 'log_aktivitas' && (
-            <TkaLogAktivitasView
-              subTab={activeSubMenu || 'log_login'}
-              onNavigate={(sub) => navigateTo('log_aktivitas', sub)}
-            />
-          )}
-
+          {/* 8. PENGATURAN & KEAMANAN */}
           {activeMenu === 'pengaturan_sistem' && (
-            <TkaPengaturanSistemView
-              subTab={activeSubMenu || 'identitas_aplikasi'}
-              onNavigate={(sub) => navigateTo('pengaturan_sistem', sub)}
-            />
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 tracking-tight">Pengaturan & Keamanan</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Konfigurasi identitas platform, kontrol layanan AI, pencadangan database, kebijakan keamanan, isolasi multi-tenant, dan log audit.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    onClick={() => setActiveSubMenu('identitas_aplikasi')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'identitas_aplikasi' || !activeSubMenu
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Identitas</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('konfigurasi_umum')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'konfigurasi_umum'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>Umum</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('kontrol_ai')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'kontrol_ai'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Kontrol AI</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('penyimpanan_backup')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'penyimpanan_backup'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <HardDrive className="w-3.5 h-3.5" />
+                    <span>Backup & SQL</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('notifikasi_sistem')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'notifikasi_sistem'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Notifikasi</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('kebijakan_keamanan')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'kebijakan_keamanan'
+                        ? 'bg-white text-purple-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Keamanan</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('riwayat_insiden')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'riwayat_insiden'
+                        ? 'bg-white text-purple-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>Insiden</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('keamanan_multitenant')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'keamanan_multitenant'
+                        ? 'bg-white text-purple-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Multi-Tenant</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveSubMenu('log_login')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
+                      activeSubMenu === 'log_login' ||
+                      activeSubMenu === 'log_pengguna' ||
+                      activeSubMenu === 'log_perubahan_data'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>Log Aktivitas</span>
+                  </button>
+                </div>
+              </div>
+
+              {(activeSubMenu === 'kebijakan_keamanan' ||
+                activeSubMenu === 'riwayat_insiden' ||
+                activeSubMenu === 'keamanan_multitenant') ? (
+                <TkaKeamananSistemView
+                  subTab={activeSubMenu}
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('pengaturan_sistem', sub)}
+                />
+              ) : (activeSubMenu === 'log_login' ||
+                activeSubMenu === 'log_pengguna' ||
+                activeSubMenu === 'log_perubahan_data') ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5 bg-white px-4 py-2.5 rounded-xl border border-slate-200 text-xs">
+                    <span className="text-slate-500 font-semibold mr-2">Jenis Log:</span>
+                    <button
+                      onClick={() => setActiveSubMenu('log_login')}
+                      className={`px-3 py-1 rounded-lg font-semibold transition ${
+                        activeSubMenu === 'log_login' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Log Login
+                    </button>
+                    <button
+                      onClick={() => setActiveSubMenu('log_pengguna')}
+                      className={`px-3 py-1 rounded-lg font-semibold transition ${
+                        activeSubMenu === 'log_pengguna' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Aktivitas Pengguna
+                    </button>
+                    <button
+                      onClick={() => setActiveSubMenu('log_perubahan_data')}
+                      className={`px-3 py-1 rounded-lg font-semibold transition ${
+                        activeSubMenu === 'log_perubahan_data' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      Perubahan Data
+                    </button>
+                  </div>
+                  <TkaLogAktivitasView
+                    subTab={activeSubMenu}
+                    hideTopBar
+                    onNavigate={(sub) => navigateTo('pengaturan_sistem', sub)}
+                  />
+                </div>
+              ) : (
+                <TkaPengaturanSistemView
+                  subTab={activeSubMenu || 'identitas_aplikasi'}
+                  hideTopBar
+                  onNavigate={(sub) => navigateTo('pengaturan_sistem', sub)}
+                />
+              )}
+            </div>
           )}
         </main>
       </div>
