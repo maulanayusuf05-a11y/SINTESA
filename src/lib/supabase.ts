@@ -71,10 +71,51 @@ if (config.url && config.anonKey && config.url.startsWith('https://')) {
   }
 }
 
-export const supabase = supabaseInstance;
-export const isSupabaseConfigured = Boolean(
+export let supabase = supabaseInstance;
+export let isSupabaseConfigured = Boolean(
   config.url && config.anonKey && config.url.startsWith('https://')
 );
+
+let runtimeConfigChecked = false;
+let runtimeConfigPromise: Promise<boolean> | null = null;
+
+export async function ensureSupabaseConfigured(): Promise<boolean> {
+  if (isSupabaseConfigured && supabase) return true;
+  if (runtimeConfigChecked) return isSupabaseConfigured;
+  if (runtimeConfigPromise) return runtimeConfigPromise;
+
+  runtimeConfigPromise = (async () => {
+    try {
+      if (typeof window === 'undefined') return false;
+      const resp = await fetch('/api/config', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!resp.ok || !contentType.includes('application/json')) {
+        return false;
+      }
+      const data = await resp.json();
+      const url = typeof data?.supabaseUrl === 'string' ? data.supabaseUrl.trim() : '';
+      const anonKey = typeof data?.supabaseAnonKey === 'string' ? data.supabaseAnonKey.trim() : '';
+      if (url.startsWith('https://') && anonKey) {
+        supabaseInstance = createClient(url, anonKey);
+        supabase = supabaseInstance;
+        isSupabaseConfigured = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      runtimeConfigChecked = true;
+      runtimeConfigPromise = null;
+    }
+  })();
+
+  return runtimeConfigPromise;
+}
 
 // ============================================================================
 // UUID HELPERS (Kompatibilitas Penuh PostgreSQL UUID <-> Seed Legacy IDs)
@@ -289,12 +330,18 @@ class MultiTenantStore {
     };
   }
 
-  private runBg(label: string, promiseLike: PromiseLike<{ error: any }>) {
+  private supabaseWriteChain: Promise<void> = Promise.resolve();
+
+  private runBg(
+    label: string,
+    taskOrPromise: PromiseLike<{ error: any }> | (() => PromiseLike<{ error: any }>)
+  ) {
     if (!isSupabaseConfigured || !supabase) return;
-    Promise.resolve(promiseLike)
-      .then(({ error }) => {
-        if (error) {
-          console.warn(`[Supabase Sync ${label}]`, error.message || error);
+    this.supabaseWriteChain = this.supabaseWriteChain
+      .then(async () => {
+        const res = typeof taskOrPromise === 'function' ? await taskOrPromise() : await taskOrPromise;
+        if (res?.error) {
+          console.warn(`[Supabase Sync ${label}]`, res.error.message || res.error);
         }
       })
       .catch((err) => {
@@ -302,8 +349,18 @@ class MultiTenantStore {
       });
   }
 
+  async flushSupabaseWrites(): Promise<void> {
+    await this.supabaseWriteChain;
+  }
+
   // Tarik seluruh data multi-tenant dari server sinkronisasi & Supabase ke cache lokal
   async syncFromSupabase(): Promise<{ ok: boolean; error?: string }> {
+    await ensureSupabaseConfigured();
+
+    if (isSupabaseConfigured && supabase) {
+      await this.flushSupabaseWrites();
+    }
+
     const serverRes = await syncStoreWithServer();
 
     if (!isSupabaseConfigured || !supabase) {
@@ -345,6 +402,9 @@ class MultiTenantStore {
 
       if (schoolsRes.error) {
         return { ok: false, error: schoolsRes.error.message };
+      }
+      if (profilesRes.error) {
+        return { ok: false, error: profilesRes.error.message };
       }
 
       if (Array.isArray(schoolsRes.data)) {
@@ -876,26 +936,24 @@ class MultiTenantStore {
     this.set('profiles', list);
 
     if (isSupabaseConfigured && supabase) {
-      this.runBg(
-        'saveProfile',
-        supabase
+      const client = supabase;
+      this.runBg('saveProfile', async () => {
+        const res = await client
           .from('profiles')
-          .upsert(this.toDbProfile(savedProfile), { onConflict: 'id' })
-          .then(async (res) => {
-            if (!res.error && supabase) {
-              await supabase.from('user_roles').upsert(
-                {
-                  id: generateUuid(),
-                  user_id: toDbUuid(savedProfile.id),
-                  role: savedProfile.role,
-                  school_id: savedProfile.school_id ? toDbUuid(savedProfile.school_id) : null,
-                },
-                { onConflict: 'user_id,role' }
-              );
-            }
-            return res;
-          })
-      );
+          .upsert(this.toDbProfile(savedProfile), { onConflict: 'id' });
+        if (!res.error) {
+          await client.from('user_roles').upsert(
+            {
+              id: generateUuid(),
+              user_id: toDbUuid(savedProfile.id),
+              role: savedProfile.role,
+              school_id: savedProfile.school_id ? toDbUuid(savedProfile.school_id) : null,
+            },
+            { onConflict: 'user_id,role' }
+          );
+        }
+        return res;
+      });
     }
   }
 

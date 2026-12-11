@@ -708,18 +708,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     if (!proctorFullName.trim()) return;
     const nowIso = new Date().toISOString();
     const userId = generateUuid();
-    const newProctor: Proctor = {
-      id: generateUuid(),
-      school_id: schoolId,
-      user_id: proctorCreateLogin ? userId : '',
-      nip: proctorNip.trim() || undefined,
-      full_name: proctorFullName.trim(),
-      phone: proctorPhone.trim() || undefined,
-      is_active: true,
-      created_at: nowIso,
-    };
-    tenantStore.addProctor(newProctor);
-
     const loginIdentifier =
       proctorEmail.trim() || suggestProctorUsername(school, proctors.length);
     if (proctorCreateLogin && loginIdentifier) {
@@ -735,6 +723,18 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
         updated_at: nowIso,
       });
     }
+
+    const newProctor: Proctor = {
+      id: generateUuid(),
+      school_id: schoolId,
+      user_id: proctorCreateLogin ? userId : '',
+      nip: proctorNip.trim() || undefined,
+      full_name: proctorFullName.trim(),
+      phone: proctorPhone.trim() || undefined,
+      is_active: true,
+      created_at: nowIso,
+    };
+    tenantStore.addProctor(newProctor);
 
     setProctors(tenantStore.getProctors(schoolId));
     setProfilesVersion((v) => v + 1);
@@ -768,6 +768,20 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
     const existingProfile = findProctorProfile(editingProctor, tenantStore.getProfiles());
     const userId = existingProfile?.id || editingProctor.user_id || generateUuid();
 
+    if (editProctorEmail.trim()) {
+      tenantStore.saveProfile({
+        id: userId,
+        school_id: schoolId,
+        full_name: editProctorName.trim(),
+        email: editProctorEmail.trim().toLowerCase(),
+        phone: editProctorPhone.trim() || undefined,
+        role: 'proctor',
+        password: editProctorPassword.trim() || existingProfile?.password || generateAnbkPassword(6),
+        created_at: existingProfile?.created_at || nowIso,
+        updated_at: nowIso,
+      });
+    }
+
     const updatedProctor: Proctor = {
       ...editingProctor,
       user_id: editProctorEmail.trim() ? userId : editingProctor.user_id,
@@ -777,20 +791,6 @@ export const SchoolDataMasterView: React.FC<SchoolDataMasterViewProps> = ({
       is_active: editProctorActive,
     };
     tenantStore.updateProctor(updatedProctor);
-
-    if (editProctorEmail.trim()) {
-      tenantStore.saveProfile({
-        id: userId,
-        school_id: schoolId,
-        full_name: updatedProctor.full_name,
-        email: editProctorEmail.trim().toLowerCase(),
-        phone: updatedProctor.phone,
-        role: 'proctor',
-        password: editProctorPassword.trim() || existingProfile?.password || generateAnbkPassword(6),
-        created_at: existingProfile?.created_at || nowIso,
-        updated_at: nowIso,
-      });
-    }
 
     setProctors(tenantStore.getProctors(schoolId));
     setProfilesVersion((v) => v + 1);

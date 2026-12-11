@@ -37,6 +37,7 @@ function isNonEmptyCollectionValue(value: unknown): boolean {
 
 const pendingSyncPromises = new Set<Promise<void>>();
 let activePullPromise: Promise<{ ok: boolean; error?: string }> | null = null;
+let serverSyncAvailable: boolean | null = null;
 
 function trackPending(promise: Promise<void>): Promise<void> {
   pendingSyncPromises.add(promise);
@@ -52,7 +53,7 @@ export async function flushServerSync(): Promise<void> {
 }
 
 export function pushKeyToServer(key: string, value: unknown): Promise<void> {
-  if (typeof window === 'undefined' || !isSyncableLocalKey(key)) {
+  if (typeof window === 'undefined' || !isSyncableLocalKey(key) || serverSyncAvailable === false) {
     return Promise.resolve();
   }
 
@@ -142,10 +143,18 @@ export async function syncStoreWithServer(): Promise<{ ok: boolean; error?: stri
         headers: { Accept: 'application/json' },
       });
 
-      if (!resp.ok) {
-        return { ok: false, error: `HTTP ${resp.status}` };
+      const contentType = resp.headers.get('content-type') || '';
+      if (!resp.ok || !contentType.includes('application/json')) {
+        serverSyncAvailable = false;
+        return {
+          ok: false,
+          error: resp.ok
+            ? 'Endpoint sinkronisasi server tidak tersedia pada hosting statis/Worker.'
+            : `HTTP ${resp.status}`,
+        };
       }
 
+      serverSyncAvailable = true;
       const data = await resp.json();
       if (!data?.ok || !data.collections || typeof data.collections !== 'object') {
         return { ok: false, error: 'Respons sinkronisasi server tidak valid' };

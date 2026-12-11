@@ -353,6 +353,18 @@ async function startServer() {
     });
   });
 
+  app.get('/api/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      supabaseUrl: (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim(),
+      supabaseAnonKey: (
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.SUPABASE_ANON_KEY ||
+        ''
+      ).trim(),
+    });
+  });
+
   app.get('/api/sync/snapshot', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({

@@ -18,6 +18,10 @@ interface WorkerEnv {
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   CLOUDFLARE_AI_MODEL?: string;
+  VITE_SUPABASE_URL?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
   AI?: WorkersAiBinding;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
@@ -194,6 +198,13 @@ export default {
           openai: { configured: openaiOk, model: openAiModel },
           workers_ai: { configured: workersAiOk, model: workersAiModel },
         },
+      });
+    }
+
+    if (url.pathname === '/api/config' && request.method === 'GET') {
+      return jsonResponse({
+        supabaseUrl: (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim(),
+        supabaseAnonKey: (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim(),
       });
     }
 

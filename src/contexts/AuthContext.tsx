@@ -148,7 +148,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
 
-    await tenantStore.syncFromSupabase();
+    const syncRes = await tenantStore.syncFromSupabase();
     setAllSchools(tenantStore.getSchools());
 
     // 1. Coba via Supabase Auth jika online & terkonfigurasi serta input berbentuk email
@@ -271,6 +271,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!found) {
       setIsLoading(false);
+      if (isSupabaseConfigured && !syncRes.ok && syncRes.error) {
+        return {
+          success: false,
+          error: `Gagal sinkronisasi database Supabase (${syncRes.error}). Pastikan skrip SQL Editor di Supabase sudah dijalankan.`,
+        };
+      }
       return { success: false, error: 'Username / ID Pengguna atau kata sandi tidak cocok. Silakan periksa kembali.' };
     }
 
