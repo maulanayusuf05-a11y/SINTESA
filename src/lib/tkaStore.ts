@@ -684,10 +684,10 @@ class TkaStore {
         title: 'Prosedur Rilis Token & Aktivasi Sesi Ujian Ruang Lab',
         audience: 'Proktor',
         category: 'Teknis Proktor',
-        summary: 'Langkah sinkronisasi peserta, pembacaan token pusat, dan reset login peserta terkendala.',
+        summary: 'Langkah sinkronisasi peserta, pembacaan token yang dirilis Admin Sekolah, dan reset login peserta terkendala.',
         steps: [
           'Pastikan seluruh komputer klien terhubung ke jaringan dan membuka browser ujian.',
-          'Ambil kode token 6 digit terbaru pada menu Pengawasan Proktor.',
+          'Ambil kode token 6 digit terbaru yang dirilis Admin Sekolah pada menu Status Tes Proktor.',
           'Gunakan tombol Reset Login apabila peserta mengalami putus koneksi atau ganti perangkat.',
         ],
         updated_at: '2026-01-15T00:00:00.000Z',

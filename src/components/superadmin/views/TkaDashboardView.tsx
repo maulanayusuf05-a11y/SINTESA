@@ -34,7 +34,8 @@ interface TkaDashboardViewProps {
 
 export const TkaDashboardView: React.FC<TkaDashboardViewProps> = ({ onNavigate }) => {
   const [announcements, setAnnouncements] = useState<Announcement[]>(() => tkaStore.getAnnouncements());
-  const [activeToken] = useState(tkaStore.getActiveToken());
+  const activeSchoolTokens = tenantStore.getTokens().filter((t) => t.is_active);
+  const schoolsWithTokenCount = new Set(activeSchoolTokens.map((t) => t.school_id)).size;
   const [selectedFile, setSelectedFile] = useState<DownloadableFile | null>(null);
   const [showContactModal, setShowContactModal] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -182,18 +183,20 @@ export const TkaDashboardView: React.FC<TkaDashboardViewProps> = ({ onNavigate }
         </div>
 
         <div 
-          onClick={() => onNavigate('administrasi_pusat')}
+          onClick={() => onNavigate('monitoring_platform', 'monitoring_ujian')}
           className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between cursor-pointer hover:border-blue-300 transition"
         >
           <div>
             <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Token Aktif Hari Ini
+              Token Aktif Sekolah
             </div>
             <div className="text-xl font-mono font-bold text-blue-700 mt-0.5">
-              {activeToken.code || 'BELUM RILIS'}
+              {activeSchoolTokens.length} Token
             </div>
             <div className="text-[10px] text-slate-500 font-medium mt-0.5">
-              {activeToken.code ? `Berlaku s/d ${activeToken.validUntil}` : 'Belum ada token aktif dirilis'}
+              {schoolsWithTokenCount > 0
+                ? `Dirilis Admin di ${schoolsWithTokenCount} sekolah`
+                : 'Diatur oleh masing-masing Admin Sekolah'}
             </div>
           </div>
           <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -349,10 +352,10 @@ export const TkaDashboardView: React.FC<TkaDashboardViewProps> = ({ onNavigate }
                   <span>SINTESA Pusat (Sistem Informasi Tes dan Asesmen)</span>
                 </div>
                 <button
-                  onClick={() => onNavigate('adm_token')}
+                  onClick={() => onNavigate('monitoring_platform', 'monitoring_ujian')}
                   className="text-blue-600 font-semibold hover:text-blue-800 flex items-center gap-1 transition"
                 >
-                  <span>Buka Menu Rilis Token</span>
+                  <span>Monitoring Pelaksanaan</span>
                   <ChevronRight className="w-3 h-3" />
                 </button>
               </div>

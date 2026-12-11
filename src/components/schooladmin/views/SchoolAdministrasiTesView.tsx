@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { tenantStore } from '../../../lib/supabase';
-import { tkaStore } from '../../../lib/tkaStore';
-import { ExamSession } from '../../../types/database';
+import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { ExamSession, ExamToken } from '../../../types/database';
 import {
   MonitorCheck,
   KeyRound,
@@ -25,9 +24,10 @@ export const SchoolAdministrasiTesView: React.FC<SchoolAdministrasiTesViewProps>
   const school = tenantStore.getSchoolById(schoolId);
   const students = tenantStore.getStudents(schoolId);
   const classes = tenantStore.getClasses(schoolId);
-  const activeCenterToken = tkaStore.getActiveToken();
   const exams = tenantStore.getExams(schoolId);
-  const schoolTokens = tenantStore.getTokens(schoolId).filter((t) => t.is_active);
+  const [tokens, setTokens] = useState<ExamToken[]>(() => tenantStore.getTokens(schoolId));
+  const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || '');
+  const schoolTokens = tokens.filter((t) => t.is_active);
   const [sessions, setSessions] = useState<ExamSession[]>(() => tenantStore.getSessions(schoolId));
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -39,11 +39,50 @@ export const SchoolAdministrasiTesView: React.FC<SchoolAdministrasiTesViewProps>
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const handleCopyToken = () => {
-    if (!activeCenterToken.code) return;
-    navigator.clipboard.writeText(activeCenterToken.code);
+  const handleCopyToken = (code?: string) => {
+    const target = code || schoolTokens[0]?.token_code;
+    if (!target) return;
+    navigator.clipboard.writeText(target);
     setTokenCopied(true);
     setTimeout(() => setTokenCopied(false), 2000);
+  };
+
+  const handleReleaseSchoolToken = () => {
+    const targetExamId = selectedExamId || exams[0]?.id;
+    if (!targetExamId) {
+      showToast('Buat minimal 1 paket ujian terlebih dahulu sebelum merilis token.');
+      return;
+    }
+
+    tokens
+      .filter((t) => t.exam_id === targetExamId && t.is_active)
+      .forEach((oldTok) => {
+        tenantStore.saveToken({ ...oldTok, is_active: false });
+      });
+
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+
+    tenantStore.saveToken({
+      id: generateUuid(),
+      school_id: schoolId,
+      exam_id: targetExamId,
+      token_code: code,
+      valid_until: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      created_by: 'school_admin',
+      is_active: true,
+    });
+    setTokens(tenantStore.getTokens(schoolId));
+    showToast(`Token sesi sekolah "${code}" berhasil dirilis.`);
+  };
+
+  const handleDeactivateToken = (tok: ExamToken) => {
+    tenantStore.saveToken({ ...tok, is_active: false });
+    setTokens(tenantStore.getTokens(schoolId));
+    showToast(`Token "${tok.token_code}" dinonaktifkan.`);
   };
 
   const handleResetLogin = (session: ExamSession) => {
@@ -84,7 +123,7 @@ export const SchoolAdministrasiTesView: React.FC<SchoolAdministrasiTesViewProps>
             <span>Administrasi Tes • {school?.name || 'Satuan Pendidikan'}</span>
           </h1>
           <p className="text-xs text-blue-200 mt-1 max-w-2xl leading-relaxed">
-            Menerima rilis token resmi dari Super Admin Pusat, melihat alokasi rombel tes, dan memantau sesi pengerjaan siswa{' '}
+            Mengelola rilis token sesi ujian sekolah, melihat alokasi rombel tes, dan memantau sesi pengerjaan siswa{' '}
             <strong>{school?.name || 'sekolah Anda'}</strong>.
           </p>
         </div>
@@ -196,54 +235,95 @@ export const SchoolAdministrasiTesView: React.FC<SchoolAdministrasiTesViewProps>
       {/* 2. SUBTAB: RILIS TOKEN */}
       {activeSubTab === 'token' && (
         <div className="space-y-4">
-          <div className="p-6 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl space-y-3 shadow-md border border-slate-800">
+          <div className="p-6 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl space-y-4 shadow-md border border-slate-800">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
-                Token Resmi dari Super Admin Pusat
+                Token Sesi Ujian Sekolah (Dikelola Admin Sekolah)
               </span>
               <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full text-[10px] font-mono border border-emerald-500/30">
-                {activeCenterToken.code ? `Berlaku s/d ${activeCenterToken.validUntil}` : 'Belum Rilis'}
+                {schoolTokens[0]
+                  ? `Berlaku s/d ${new Date(schoolTokens[0].valid_until).toLocaleTimeString('id-ID')}`
+                  : 'Belum Rilis'}
               </span>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="font-mono text-4xl sm:text-5xl font-black text-yellow-300 tracking-widest">
-                  {activeCenterToken.code || 'BELUM RILIS'}
+                  {schoolTokens[0]?.token_code || 'BELUM RILIS'}
                 </div>
                 <div className="text-xs text-slate-300 mt-1">
-                  {activeCenterToken.code ? (
+                  {schoolTokens[0] ? (
                     <>
-                      Kode Tes: <strong className="text-white">{activeCenterToken.testCode}</strong> • Dirilis:{' '}
-                      {activeCenterToken.releasedAt}
+                      Paket Ujian:{' '}
+                      <strong className="text-white">
+                        {exams.find((e) => e.id === schoolTokens[0].exam_id)?.title || 'Ujian Sekolah'}
+                      </strong>{' '}
+                      • Berlaku s/d {new Date(schoolTokens[0].valid_until).toLocaleTimeString('id-ID')} WIB
                     </>
                   ) : (
-                    'Menunggu rilis token sesi dari Super Admin Pusat.'
+                    'Pilih paket ujian dan tekan "Rilis Token Baru" untuk mengaktifkan sesi masuk siswa.'
                   )}
                 </div>
               </div>
 
-              <button
-                onClick={handleCopyToken}
-                disabled={!activeCenterToken.code}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{tokenCopied ? 'Tersalin!' : 'Salin Token'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedExamId || exams[0]?.id || ''}
+                  onChange={(e) => setSelectedExamId(e.target.value)}
+                  className="px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-white"
+                >
+                  {exams.length === 0 ? (
+                    <option value="">Belum ada ujian</option>
+                  ) : (
+                    exams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleReleaseSchoolToken}
+                  disabled={exams.length === 0}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Rilis Token Baru</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopyToken(schoolTokens[0]?.token_code)}
+                  disabled={!schoolTokens[0]?.token_code}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{tokenCopied ? 'Tersalin!' : 'Salin Token'}</span>
+                </button>
+              </div>
             </div>
 
             {schoolTokens.length > 0 && (
               <div className="pt-3 border-t border-slate-800/80 text-xs">
-                <div className="text-[11px] font-semibold text-blue-200 mb-2">Token Sesi Aktif Sekolah:</div>
+                <div className="text-[11px] font-semibold text-blue-200 mb-2">
+                  Token Sesi Aktif Sekolah:
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {schoolTokens.map((tok) => (
-                    <span
+                    <div
                       key={tok.id}
-                      className="px-2.5 py-1 bg-white/10 border border-white/20 rounded-lg font-mono font-bold text-amber-300"
+                      className="px-2.5 py-1 bg-white/10 border border-white/20 rounded-lg flex items-center gap-2"
                     >
-                      {tok.token_code}
-                    </span>
+                      <span className="font-mono font-bold text-amber-300">{tok.token_code}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeactivateToken(tok)}
+                        className="text-[10px] text-rose-300 hover:text-rose-200 font-semibold"
+                      >
+                        Tutup
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>

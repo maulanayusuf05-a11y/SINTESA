@@ -5,7 +5,7 @@ import { tenantStore } from '../../lib/supabase';
 import { tkaStore, DOWNLOAD_FILES } from '../../lib/tkaStore';
 import { schoolAdminStore } from '../../lib/schoolAdminStore';
 import { DownloadableFile, Announcement, HelpdeskTicket } from '../../types/tka';
-import { ClassRoom, Student, Proctor, Exam } from '../../types/database';
+import { ClassRoom, Student, Proctor, Exam, ExamToken } from '../../types/database';
 import { SchoolDataMasterView } from './views/SchoolDataMasterView';
 import { SchoolBankSoalView } from './views/SchoolBankSoalView';
 import { SchoolManajemenUjianView } from './views/SchoolManajemenUjianView';
@@ -87,7 +87,9 @@ export const SchoolAdminPortal: React.FC = () => {
   const [announcements, setAnnouncements] = useState<Announcement[]>(() =>
     tkaStore.getAnnouncements()
   );
-  const [activeCenterToken, setActiveCenterToken] = useState(() => tkaStore.getActiveToken());
+  const [activeSchoolTokens, setActiveSchoolTokens] = useState<ExamToken[]>(() =>
+    tenantStore.getTokens(schoolId).filter((t) => t.is_active)
+  );
   const [allTickets, setAllTickets] = useState<HelpdeskTicket[]>(() =>
     tkaStore.getTickets(schoolId)
   );
@@ -107,7 +109,7 @@ export const SchoolAdminPortal: React.FC = () => {
     setExams(tenantStore.getExams(schoolId));
     setAllTickets(tkaStore.getTickets(schoolId));
     setAnnouncements(tkaStore.getAnnouncements());
-    setActiveCenterToken(tkaStore.getActiveToken());
+    setActiveSchoolTokens(tenantStore.getTokens(schoolId).filter((t) => t.is_active));
   }, [schoolId, activeMenu]);
 
   // Kosongkan kelas bawaan otomatis satu kali jika sekolah belum memiliki siswa
@@ -169,7 +171,7 @@ export const SchoolAdminPortal: React.FC = () => {
     setClasses(tenantStore.getClasses(schoolId));
     setExams(tenantStore.getExams(schoolId));
     setAnnouncements(tkaStore.getAnnouncements());
-    setActiveCenterToken(tkaStore.getActiveToken());
+    setActiveSchoolTokens(tenantStore.getTokens(schoolId).filter((t) => t.is_active));
 
     const nowStr = new Date().toLocaleTimeString('id-ID') + ' WIB';
     setLastSyncTime(nowStr);
@@ -498,7 +500,7 @@ export const SchoolAdminPortal: React.FC = () => {
                       'Monitoring Peserta',
                       Activity
                     )}
-                    {renderSubButton('monitoring_ujian', 'kendali_ujian', 'Kendali Ujian', Sliders)}
+                    {renderSubButton('monitoring_ujian', 'kendali_ujian', 'Kendali Ujian & Rilis Token', Sliders)}
                   </div>
                 )}
               </div>
@@ -724,20 +726,20 @@ export const SchoolAdminPortal: React.FC = () => {
                 </div>
 
                 <div
-                  onClick={() => navigateTo('monitoring_ujian', 'monitoring_pelaksanaan')}
+                  onClick={() => navigateTo('monitoring_ujian', 'kendali_ujian')}
                   className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between cursor-pointer hover:border-blue-300 transition"
                 >
                   <div>
                     <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                      Token Sesi Pusat
+                      Token Ujian Sekolah
                     </div>
                     <div className="text-xl font-mono font-bold text-blue-700 mt-0.5">
-                      {activeCenterToken.code || 'BELUM RILIS'}
+                      {activeSchoolTokens[0]?.token_code || 'BELUM RILIS'}
                     </div>
                     <div className="text-[10px] text-slate-500 font-medium">
-                      {activeCenterToken.code
-                        ? `Aktif s/d ${activeCenterToken.validUntil}`
-                        : 'Pantau pelaksanaan tes →'}
+                      {activeSchoolTokens.length > 0
+                        ? `${activeSchoolTokens.length} token aktif • Kelola & rilis →`
+                        : 'Klik untuk rilis token sekolah →'}
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">

@@ -24,12 +24,9 @@ interface TkaAdministrasiTesViewProps {
 }
 
 export const TkaAdministrasiTesView: React.FC<TkaAdministrasiTesViewProps> = ({
-  subTab = 'token',
+  subTab = 'status',
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<string>(subTab);
-  const [tokenData, setTokenData] = useState(tkaStore.getActiveToken());
-  const [copied, setCopied] = useState(false);
-  const [secondsRemaining, setSecondsRemaining] = useState(15 * 60); // 15 mins
   const [selectedGroup, setSelectedGroup] = useState<number>(1);
   const [testCode, setTestCode] = useState<string>('TKA-AKTIF');
   const [isTestActive, setIsTestActive] = useState<boolean>(true);
@@ -38,53 +35,17 @@ export const TkaAdministrasiTesView: React.FC<TkaAdministrasiTesViewProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const students = tenantStore.getStudents();
   const schools = tenantStore.getSchools();
+  const activeTokens = tenantStore.getTokens().filter((t) => t.is_active);
+  const exams = tenantStore.getExams();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // 15-minute token countdown
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          tkaStore.releaseNewToken(testCode);
-          setTokenData(tkaStore.getActiveToken());
-          return 15 * 60;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [testCode]);
-
-  const handleManualReleaseToken = () => {
-    tkaStore.releaseNewToken(testCode);
-    setTokenData(tkaStore.getActiveToken());
-    setSecondsRemaining(15 * 60);
-    showToast('Token ujian baru berhasil dirilis.');
-  };
-
-  const handleCopyToken = () => {
-    if (!tokenData.code) {
-      showToast('Belum ada token yang dirilis. Klik "Rilis Token Baru" terlebih dahulu.');
-      return;
-    }
-    navigator.clipboard.writeText(tokenData.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const handleAssignAll = () => {
     setAssignedCount(students.length);
     showToast(`Berhasil meng-assign ${students.length} peserta ke Kelompok ${selectedGroup} (${testCode}).`);
-  };
-
-  const formatCountdown = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
   return (
@@ -100,7 +61,7 @@ export const TkaAdministrasiTesView: React.FC<TkaAdministrasiTesViewProps> = ({
           }`}
         >
           <KeyRound className="w-4 h-4" />
-          <span>Rilis Token Ujian</span>
+          <span>Monitoring Token Sekolah</span>
         </button>
 
         <button
@@ -140,78 +101,54 @@ export const TkaAdministrasiTesView: React.FC<TkaAdministrasiTesViewProps> = ({
         </button>
       </div>
 
-      {/* CONTENT: Rilis Token */}
+      {/* CONTENT: Monitoring Token Sekolah (Read-Only) */}
       {activeSubTab === 'token' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-5">
-          <div className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-blue-600" />
-                Rilis Token Ujian Resmi (Pusat Asesmen Pendidikan)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Token aktif digunakan siswa untuk membuka lembar soal di Proktor Browser & Exambrowser Klien
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Server Token Terbuka (07.00 - 15.30 WIB)</span>
-            </div>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+          <div className="pb-3 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-blue-600" />
+              Monitoring Token Sesi per Sekolah
+            </h2>
+            <p className="text-xs text-slate-500">
+              Rilis dan pengaturan token ujian dikelola secara mandiri oleh masing-masing Admin Sekolah.
+            </p>
           </div>
 
-          {/* MAIN BIG TOKEN DISPLAY */}
-          <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-lg text-center space-y-4">
-            <div className="text-xs uppercase tracking-widest text-blue-300 font-bold">
-              Token Sesi Simulasi TKA 2026
-            </div>
-
-            {/* Token Code Box */}
-            <div className="inline-block bg-white/10 border-2 border-blue-400/50 rounded-2xl px-8 py-4 backdrop-blur-md">
-              <span className="font-mono text-4xl sm:text-5xl font-black tracking-widest text-yellow-300 select-all">
-                {tokenData.code || 'BELUM RILIS'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                onClick={handleCopyToken}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-md transition"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Tersalin ke Clipboard!' : 'Salin Token'}</span>
-              </button>
-
-              <button
-                onClick={handleManualReleaseToken}
-                className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-xl text-xs font-bold flex items-center gap-2 backdrop-blur-xs transition"
-              >
-                <RefreshCw className="w-4 h-4 text-blue-300" />
-                <span>Rilis Token Baru</span>
-              </button>
-            </div>
-
-            {/* Timer countdown strip */}
-            <div className="flex items-center justify-center gap-2 text-xs text-blue-200 pt-2 font-mono">
-              <Clock className="w-4 h-4 text-yellow-400" />
-              <span>Token akan diperbarui otomatis dalam:</span>
-              <strong className="text-yellow-300 font-bold text-sm">{formatCountdown(secondsRemaining)}</strong>
-            </div>
-          </div>
-
-          {/* Token Meta Information */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="text-[10px] text-slate-400 uppercase block font-semibold">Kode Tes Aktif</span>
-              <span className="font-mono font-bold text-slate-800 text-sm">{tokenData.testCode || '-'}</span>
-            </div>
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="text-[10px] text-slate-400 uppercase block font-semibold">Waktu Rilis Terakhir</span>
-              <span className="font-bold text-blue-700 text-sm">{tokenData.releasedAt || '-'}</span>
-            </div>
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="text-[10px] text-slate-400 uppercase block font-semibold">Batas Aktif Hari Ini</span>
-              <span className="font-bold text-slate-800 text-sm">{tokenData.validUntil || '-'}</span>
-            </div>
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">Sekolah</th>
+                  <th className="py-2.5 px-3">Paket Ujian</th>
+                  <th className="py-2.5 px-3">Token Aktif</th>
+                  <th className="py-2.5 px-3">Berlaku Hingga</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {activeTokens.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-slate-400">
+                      Belum ada token ujian yang dirilis oleh Admin Sekolah.
+                    </td>
+                  </tr>
+                ) : (
+                  activeTokens.map((tok) => {
+                    const sch = schools.find((s) => s.id === tok.school_id);
+                    const ex = exams.find((e) => e.id === tok.exam_id);
+                    return (
+                      <tr key={tok.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">{sch?.name || '-'}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{ex?.title || '-'}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-blue-700">{tok.token_code}</td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {tok.valid_until ? new Date(tok.valid_until).toLocaleString('id-ID') : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

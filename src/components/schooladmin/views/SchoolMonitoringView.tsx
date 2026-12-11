@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
-import { tkaStore } from '../../../lib/tkaStore';
 import { schoolAdminStore } from '../../../lib/schoolAdminStore';
 import { Exam, ExamSession, ExamToken } from '../../../types/database';
 import {
@@ -48,7 +47,6 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
   const classes = tenantStore.getClasses(schoolId);
   const rooms = schoolAdminStore.getExamRooms(schoolId);
   const sessionSlots = schoolAdminStore.getSessionSlots(schoolId);
-  const activeCenterToken = tkaStore.getActiveToken();
 
   const [exams, setExams] = useState<Exam[]>(() => tenantStore.getExams(schoolId));
   const [tokens, setTokens] = useState<ExamToken[]>(() => tenantStore.getTokens(schoolId));
@@ -215,7 +213,7 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
               ? `Pantau progres pengerjaan setiap siswa secara real-time dan lakukan reset login jika terjadi kendala perangkat.`
               : activeSubTab === 'kendali_ujian'
               ? `Aktifkan atau akhiri paket ujian, kelola rilis token sesi lokal sekolah, serta kendalikan sesi peserta.`
-              : `Ringkasan kesiapan pelaksanaan ujian, status token pusat & sekolah, serta progres per rombel di ${school?.name}.`}
+              : `Ringkasan kesiapan pelaksanaan ujian, status token sesi sekolah, serta progres per rombel di ${school?.name}.`}
           </p>
         </div>
         <button
@@ -230,57 +228,107 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
       {/* ==================== 1. MONITORING PELAKSANAAN ==================== */}
       {activeSubTab === 'monitoring_pelaksanaan' && (
         <div className="space-y-5">
-          {/* Token Banner */}
-          <div className="p-6 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl space-y-3 shadow-md border border-slate-800">
-            <div className="flex items-center justify-between">
+          {/* Token Banner Sekolah */}
+          <div className="p-6 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl space-y-4 shadow-md border border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
-                Token Resmi dari Super Admin Pusat
+                Token Sesi Ujian Sekolah (Dikelola Admin Sekolah)
               </span>
               <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full text-[10px] font-mono border border-emerald-500/30">
-                {activeCenterToken.code ? `Berlaku s/d ${activeCenterToken.validUntil}` : 'Belum Rilis'}
+                {activeSchoolTokens[0]
+                  ? `Berlaku s/d ${new Date(activeSchoolTokens[0].valid_until).toLocaleTimeString('id-ID')}`
+                  : 'Belum Rilis'}
               </span>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="font-mono text-4xl font-black text-yellow-300 tracking-widest">
-                  {activeCenterToken.code || 'BELUM RILIS'}
+                  {activeSchoolTokens[0]?.token_code || 'BELUM RILIS'}
                 </div>
                 <div className="text-xs text-slate-300 mt-1">
-                  {activeCenterToken.code ? (
+                  {activeSchoolTokens[0] ? (
                     <>
-                      Kode Tes: <strong className="text-white">{activeCenterToken.testCode}</strong> • Dirilis:{' '}
-                      {activeCenterToken.releasedAt}
+                      Paket Ujian:{' '}
+                      <strong className="text-white">
+                        {exams.find((e) => e.id === activeSchoolTokens[0].exam_id)?.title || 'Ujian Sekolah'}
+                      </strong>{' '}
+                      • Berlaku s/d{' '}
+                      {new Date(activeSchoolTokens[0].valid_until).toLocaleTimeString('id-ID')} WIB
                     </>
                   ) : (
-                    'Menunggu rilis token sesi dari Super Admin Pusat atau gunakan Token Mandiri Sekolah.'
+                    'Silakan pilih paket ujian lalu tekan "Rilis Token Baru" agar peserta dapat masuk ruang ujian.'
                   )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleCopyToken(activeCenterToken.code)}
-                disabled={!activeCenterToken.code}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{tokenCopied ? 'Tersalin!' : 'Salin Token Pusat'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedControlExamId || exams[0]?.id || ''}
+                  onChange={(e) => setSelectedControlExamId(e.target.value)}
+                  className="px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-white"
+                >
+                  {exams.length === 0 ? (
+                    <option value="">Belum ada ujian</option>
+                  ) : (
+                    exams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleGenerateSchoolToken}
+                  disabled={exams.length === 0}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Rilis Token Baru</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopyToken(activeSchoolTokens[0]?.token_code || '')}
+                  disabled={!activeSchoolTokens[0]?.token_code}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{tokenCopied ? 'Tersalin!' : 'Salin Token'}</span>
+                </button>
+              </div>
             </div>
 
             {activeSchoolTokens.length > 0 && (
               <div className="pt-3 border-t border-slate-800/80 text-xs">
-                <div className="text-[11px] font-semibold text-blue-200 mb-2">Token Sesi Aktif Sekolah:</div>
+                <div className="text-[11px] font-semibold text-blue-200 mb-2">
+                  Daftar Token Sesi Aktif Sekolah ({activeSchoolTokens.length}):
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  {activeSchoolTokens.map((tok) => (
-                    <span
-                      key={tok.id}
-                      className="px-2.5 py-1 bg-white/10 border border-white/20 rounded-lg font-mono font-bold text-amber-300"
-                    >
-                      {tok.token_code}
-                    </span>
-                  ))}
+                  {activeSchoolTokens.map((tok) => {
+                    const examTitle = exams.find((e) => e.id === tok.exam_id)?.title;
+                    return (
+                      <div
+                        key={tok.id}
+                        className="px-2.5 py-1 bg-white/10 border border-white/20 rounded-lg flex items-center gap-2"
+                      >
+                        <span className="font-mono font-bold text-amber-300">{tok.token_code}</span>
+                        {examTitle && (
+                          <span className="text-[10px] text-slate-300 max-w-[140px] truncate">
+                            ({examTitle})
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeactivateToken(tok)}
+                          className="text-[10px] text-rose-300 hover:text-rose-200 font-semibold"
+                          title="Tutup token ini"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -631,13 +679,22 @@ export const SchoolMonitoringView: React.FC<SchoolMonitoringViewProps> = ({
                           Berlaku s/d {new Date(tok.valid_until).toLocaleTimeString('id-ID')}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeactivateToken(tok)}
-                        className="px-2.5 py-1.5 bg-rose-600/90 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold"
-                      >
-                        Tutup
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyToken(tok.token_code)}
+                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11px] font-bold"
+                        >
+                          Salin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeactivateToken(tok)}
+                          className="px-2.5 py-1.5 bg-rose-600/90 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold"
+                        >
+                          Tutup
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

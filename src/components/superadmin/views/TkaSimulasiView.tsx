@@ -223,7 +223,7 @@ export const TkaSimulasiView: React.FC<TkaSimulasiViewProps> = ({
               <div className="flex-1">
                 <div className="font-bold text-blue-900 text-sm">Simulasi TKA Hari 1 & 2 (Tahap Sekarang)</div>
                 <div className="text-[11px] text-blue-700 mt-0.5">
-                  Uji coba proctor browser, rilis token nasional (07.00 - 15.30 WIB), pengerjaan 3 subtes siswa.
+                  Uji coba proctor browser, rilis token masing-masing sekolah (07.00 - 15.30 WIB), pengerjaan 3 subtes siswa.
                 </div>
               </div>
               <span className="px-2 py-0.5 bg-blue-600 text-white rounded font-bold text-[10px]">

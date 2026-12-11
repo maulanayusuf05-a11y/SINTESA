@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { tenantStore, generateUuid } from '../../lib/supabase';
-import { tkaStore } from '../../lib/tkaStore';
 import { ExamSession, Question, StudentAnswer } from '../../types/database';
 import {
   Clock,
@@ -33,8 +32,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
   const schoolId = currentSchool?.id || '';
 
   const exams = tenantStore.getExams(schoolId);
-  const tokens = tenantStore.getTokens(schoolId);
-  const centerToken = tkaStore.getActiveToken();
   const students = tenantStore.getStudents(schoolId);
   const studentRecord = students.find(
     (s) =>
@@ -192,18 +189,20 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
     }
 
     const entered = tokenInput.trim().toUpperCase();
-    const validSchoolToken = tokens.find(
-      (t) =>
-        t.token_code.toUpperCase() === entered &&
-        t.is_active &&
-        (!t.exam_id || t.exam_id === activeExam.id)
-    );
-    const validCenterToken =
-      centerToken?.code && centerToken.code.toUpperCase() === entered;
+    const latestTokens = tenantStore.getTokens(schoolId);
+    const validSchoolToken = latestTokens.find((t) => {
+      if (t.token_code.toUpperCase() !== entered || !t.is_active) return false;
+      if (t.exam_id && t.exam_id !== activeExam.id) return false;
+      if (t.valid_until) {
+        const exp = Date.parse(t.valid_until);
+        if (!Number.isNaN(exp) && exp <= Date.now()) return false;
+      }
+      return true;
+    });
 
-    if (!validSchoolToken && !validCenterToken) {
+    if (!validSchoolToken) {
       setTokenError(
-        'Token ujian tidak valid atau sudah kedaluwarsa. Silakan minta token aktif dari pengawas ruangan.'
+        'Token ujian tidak valid, tidak sesuai paket ujian, atau sudah kedaluwarsa. Silakan minta token aktif yang dirilis Admin Sekolah / Pengawas ruangan.'
       );
       return;
     }

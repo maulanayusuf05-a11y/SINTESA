@@ -5,7 +5,6 @@ import { TkaDashboardView } from './views/TkaDashboardView';
 import { TkaDataMasterView } from './views/TkaDataMasterView';
 import { TkaVerifikasiPendaftaranView } from './views/TkaVerifikasiPendaftaranView';
 import { TkaKelolaSekolahView } from './views/TkaKelolaSekolahView';
-import { TkaAdministrasiTesView } from './views/TkaAdministrasiTesView';
 import { TkaPengaturanAkunView } from './views/TkaPengaturanAkunView';
 import { TkaManajemenUjianView } from './views/TkaManajemenUjianView';
 import { TkaBankSoalPusatView } from './views/TkaBankSoalPusatView';
@@ -144,9 +143,9 @@ export const SuperAdminPortal: React.FC = () => {
       return;
     }
     if (menu === 'administrasi_pusat' || menu === 'adm_token') {
-      setActiveMenu('manajemen_ujian');
-      setActiveSubMenu('rilis_token');
-      setExamMgmtExpanded(true);
+      setActiveMenu('monitoring_platform');
+      setActiveSubMenu('monitoring_ujian');
+      setMonitoringExpanded(true);
       return;
     }
     if (menu === 'rekap_laporan' || menu === 'monitoring_nasional' || menu === 'rekap_nasional') {
@@ -858,20 +857,6 @@ export const SuperAdminPortal: React.FC = () => {
                         {tkaStore.getExamConfigs().length}
                       </span>
                     </button>
-
-                    <button
-                      onClick={() => navigateTo('manajemen_ujian', 'rilis_token')}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left transition ${
-                        activeMenu === 'manajemen_ujian' && activeSubMenu === 'rilis_token'
-                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Rilis Token & Jadwal</span>
-                      </div>
-                    </button>
                   </div>
                 )}
               </div>
@@ -1411,11 +1396,7 @@ export const SuperAdminPortal: React.FC = () => {
             />
           )}
 
-          {activeMenu === 'manajemen_ujian' && activeSubMenu === 'rilis_token' && (
-            <TkaAdministrasiTesView subTab="token" />
-          )}
-
-          {activeMenu === 'manajemen_ujian' && activeSubMenu !== 'rilis_token' && (
+          {activeMenu === 'manajemen_ujian' && (
             <TkaManajemenUjianView
               subTab={activeSubMenu || 'jenis_ujian'}
               onNavigate={(sub) => {
