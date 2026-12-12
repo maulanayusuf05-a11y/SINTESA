@@ -3,6 +3,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { TutWuriLogo } from '../common/TutWuriLogo';
 import { TkaDashboardView } from './views/TkaDashboardView';
 import { TkaDataMasterView } from './views/TkaDataMasterView';
+import { TkaPengaturanAkunView } from './views/TkaPengaturanAkunView';
 import { TkaVerifikasiPendaftaranView } from './views/TkaVerifikasiPendaftaranView';
 import { TkaManajemenUjianView } from './views/TkaManajemenUjianView';
 import { TkaBankSoalPusatView } from './views/TkaBankSoalPusatView';
@@ -129,6 +130,13 @@ export const SuperAdminPortal: React.FC = () => {
       return;
     }
 
+    // Akun Superadmin (Avatar SA di header kanan atas)
+    if (menu === 'pengaturan_akun') {
+      setActiveMenu('pengaturan_akun');
+      setActiveSubMenu('');
+      return;
+    }
+
     // 2. Sekolah & Pengguna (termasuk rute lama)
     if (
       menu === 'sekolah_pengguna' ||
@@ -136,8 +144,7 @@ export const SuperAdminPortal: React.FC = () => {
       menu === 'manajemen_pengguna' ||
       menu === 'kelola_sekolah' ||
       menu === 'data_peserta' ||
-      menu === 'peserta' ||
-      menu === 'pengaturan_akun'
+      menu === 'peserta'
     ) {
       if (sub === 'verifikasi_pendaftaran') {
         setUserModalTab('verifikasi');
@@ -145,11 +152,7 @@ export const SuperAdminPortal: React.FC = () => {
         return;
       }
       setActiveMenu('sekolah_pengguna');
-      if (menu === 'kelola_sekolah') setActiveSubMenu('data_sekolah');
-      else if (menu === 'data_peserta' || menu === 'peserta') setActiveSubMenu('data_peserta');
-      else if (menu === 'pengaturan_akun') setActiveSubMenu('pengaturan_akun');
-      else if (menu === 'manajemen_pengguna') setActiveSubMenu(sub || 'data_pengguna');
-      else setActiveSubMenu(sub === 'kelola_sekolah' ? 'data_sekolah' : sub || 'data_sekolah');
+      setActiveSubMenu('');
       return;
     }
 
@@ -597,54 +600,11 @@ export const SuperAdminPortal: React.FC = () => {
 
           {/* 2. SEKOLAH & PENGGUNA */}
           {activeMenu === 'sekolah_pengguna' && (
-            <div className="space-y-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-lg font-bold text-slate-900 tracking-tight">Sekolah & Pengguna</h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Kelola satuan pendidikan aktif, data peserta didik, daftar akun proktor/admin, dan akun Superadmin.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                  <button
-                    onClick={() => setActiveSubMenu('data_sekolah')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'data_sekolah' || activeSubMenu === 'kelola_sekolah' || !activeSubMenu
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    <span>Data & Kelola Sekolah ({schools.length})</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveSubMenu('data_pengguna')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition whitespace-nowrap ${
-                      activeSubMenu === 'data_pengguna' ||
-                      activeSubMenu === 'data_peserta' ||
-                      activeSubMenu === 'pengaturan_akun'
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Pengguna & Peserta ({students.length} Siswa)</span>
-                  </button>
-                </div>
-              </div>
-
-              <TkaDataMasterView
-                subTab={
-                  activeSubMenu === 'kelola_sekolah'
-                    ? 'data_sekolah'
-                    : activeSubMenu || 'data_sekolah'
-                }
-                hideTopBar
-                onDataChanged={() => setRefreshTick((n) => n + 1)}
-                onNavigate={(sub) => navigateTo('sekolah_pengguna', sub)}
-              />
-            </div>
+            <TkaDataMasterView onDataChanged={() => setRefreshTick((n) => n + 1)} />
           )}
+
+          {/* PROFIL AKUN SUPERADMIN */}
+          {activeMenu === 'pengaturan_akun' && <TkaPengaturanAkunView />}
 
           {/* 4. BANK SOAL PUSAT */}
           {activeMenu === 'bank_soal_pusat' && (
