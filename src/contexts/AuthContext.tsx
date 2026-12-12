@@ -215,54 +215,115 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const syncRes = await tenantStore.syncFromSupabase();
     setAllSchools(tenantStore.getSchools());
 
-    // 1. Coba via Supabase Auth jika online & terkonfigurasi serta input berbentuk email
     const sbLogin = getSupabaseClient();
     const inputClean = email.trim().toLowerCase();
-    if (isSupabaseReady() && sbLogin && email.includes('@')) {
-      try {
-        const { data: authData, error: authError } = await sbLogin.auth.signInWithPassword({
-          email: email.trim(),
-          password,
+    const cachedProfiles = tenantStore.getProfiles();
+
+    if (!isSupabaseReady() && cachedProfiles.length === 0) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error:
+          syncRes.error ||
+          'Koneksi Supabase belum terkonfigurasi pada environment ini (VITE_SUPABASE_URL / SUPABASE_URL dan ANON_KEY belum tersedia).',
+      };
+    }
+
+    // 1. Coba via Supabase Auth jika online & terkonfigurasi
+    let supabaseAuthErrorMsg: string | null = null;
+    if (isSupabaseReady() && sbLogin) {
+      let authEmailCandidate = email.includes('@') ? email.trim() : '';
+
+      // Jika pengguna mengisi username tanpa '@', cari email terdaftar pada tabel profiles
+      if (!authEmailCandidate && inputClean) {
+        const localMatch = cachedProfiles.find((p) => {
+          const pEmail = (p.email || '').trim().toLowerCase();
+          return (
+            pEmail.includes('@') &&
+            (pEmail === inputClean || pEmail.split('@')[0] === inputClean)
+          );
         });
-        if (!authError && authData.user) {
-          const authUid = authData.user.id;
-          const authEmail = (authData.user.email || email).trim();
+        if (localMatch?.email) {
+          authEmailCandidate = localMatch.email.trim();
+        } else {
+          try {
+            const { data: lookupRows } = await sbLogin
+              .from('profiles')
+              .select('email, updated_at')
+              .ilike('email', `${inputClean}@%`)
+              .order('updated_at', { ascending: false })
+              .limit(1);
+            if (Array.isArray(lookupRows) && lookupRows[0]?.email) {
+              authEmailCandidate = String(lookupRows[0].email).trim();
+            }
+          } catch {
+            // Ignore username lookup error
+          }
+        }
+      }
 
-          let { data: profileData } = await sbLogin
-            .from('profiles')
-            .select('*')
-            .eq('id', authUid)
-            .maybeSingle();
+      if (authEmailCandidate.includes('@')) {
+        try {
+          const { data: authData, error: authError } = await sbLogin.auth.signInWithPassword({
+            email: authEmailCandidate,
+            password,
+          });
+          if (authError) {
+            supabaseAuthErrorMsg = authError.message || null;
+          } else if (authData.user) {
+            const authUid = authData.user.id;
+            const authEmail = (authData.user.email || authEmailCandidate).trim();
 
-          if (!profileData && authEmail) {
-            const byEmail = await sbLogin
+            const byIdRes = await sbLogin
               .from('profiles')
               .select('*')
-              .ilike('email', authEmail)
-              .maybeSingle();
-            profileData = byEmail.data;
-          }
+              .eq('id', authUid)
+              .limit(1);
+            let profileData = Array.isArray(byIdRes.data) ? byIdRes.data[0] || null : null;
 
-          const { data: roleRows } = await sbLogin
-            .from('user_roles')
-            .select('role, school_id')
-            .in(
-              'user_id',
-              profileData?.id && profileData.id !== authUid ? [authUid, profileData.id] : [authUid]
-            );
+            if (!profileData && authEmail) {
+              const byEmailRes = await sbLogin
+                .from('profiles')
+                .select('*')
+                .ilike('email', authEmail)
+                .order('updated_at', { ascending: false })
+                .limit(1);
+              profileData = Array.isArray(byEmailRes.data) ? byEmailRes.data[0] || null : null;
+            }
 
-          const rolesList = Array.isArray(roleRows) ? roleRows.map((r: any) => r.role as UserRole) : [];
-          const metaRole = (authData.user.app_metadata?.role ||
-            authData.user.user_metadata?.role) as UserRole | undefined;
-          const resolvedRole: UserRole | undefined = rolesList.includes('super_admin')
-            ? 'super_admin'
-            : rolesList[0] ||
-              (profileData?.role as UserRole | undefined) ||
-              (metaRole && ['super_admin', 'school_admin', 'proctor', 'student'].includes(metaRole)
-                ? metaRole
-                : undefined);
+            const roleUserIds =
+              profileData?.id && profileData.id !== authUid
+                ? [authUid, profileData.id]
+                : [authUid];
+            const { data: roleRows } = await sbLogin
+              .from('user_roles')
+              .select('role, school_id')
+              .in('user_id', roleUserIds);
 
-          if (profileData || resolvedRole) {
+            const rolesList = Array.isArray(roleRows)
+              ? roleRows.map((r: any) => r.role as UserRole)
+              : [];
+            const metaRole = (authData.user.app_metadata?.role ||
+              authData.user.user_metadata?.role) as UserRole | undefined;
+            const resolvedRole: UserRole | undefined = rolesList.includes('super_admin')
+              ? 'super_admin'
+              : rolesList[0] ||
+                (profileData?.role as UserRole | undefined) ||
+                (metaRole &&
+                ['super_admin', 'school_admin', 'proctor', 'student'].includes(metaRole)
+                  ? metaRole
+                  : undefined);
+
+            if (!profileData && !resolvedRole) {
+              await sbLogin.auth.signOut().catch(() => {});
+              setIsLoading(false);
+              return {
+                success: false,
+                error:
+                  'Email & password valid di Supabase Auth, tetapi data profil dan peran belum terdaftar di tabel public.profiles / public.user_roles. Jalankan SQL pendaftaran akun Super Admin di Supabase.',
+              };
+            }
+
             const finalRole: UserRole = resolvedRole || 'school_admin';
             const nowIso = new Date().toISOString();
             const loggedIn: Profile & { role: UserRole } = profileData
@@ -279,10 +340,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
               : {
                   id: fromDbUuid(authUid),
-                  school_id:
-                    (authData.user.app_metadata?.school_id ||
-                      authData.user.user_metadata?.school_id ||
-                      null) as string | null,
+                  school_id: (authData.user.app_metadata?.school_id ||
+                    authData.user.user_metadata?.school_id ||
+                    null) as string | null,
                   full_name:
                     (authData.user.user_metadata?.full_name as string) ||
                     authEmail.split('@')[0] ||
@@ -296,6 +356,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             if (!profileData) {
               tenantStore.saveProfile(loggedIn);
+              await tenantStore.flushSupabaseWrites();
             }
 
             if (loggedIn.school_id) {
@@ -324,58 +385,81 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setIsLoading(false);
             return { success: true };
           }
+        } catch (e: any) {
+          supabaseAuthErrorMsg = e?.message || supabaseAuthErrorMsg;
+          console.warn('Supabase Auth login fallback to profiles store:', e);
         }
-      } catch (e) {
-        console.warn('Supabase Auth login fallback to profiles store:', e);
       }
     }
 
     // 2. Autentikasi via Tabel profiles & user_roles Supabase (tersinkron ke cache lokal)
-    let profiles = tenantStore.getProfiles();
+    let profiles = [...cachedProfiles];
     const passwordTrimmed = password.trim();
     const matchesPassword = (stored?: string) =>
       Boolean(stored) &&
       (stored === password || (passwordTrimmed.length > 0 && stored!.trim() === passwordTrimmed));
 
-    // Query langsung ke Supabase jika belum ada di cache lokal (untuk database besar / email langsung)
+    // Query langsung ke Supabase jika belum ada di cache lokal (mendukung duplikasi email dengan aman)
     if (
       isSupabaseReady() &&
       sbLogin &&
-      !profiles.some((p) => (p.email || '').trim().toLowerCase() === inputClean)
+      !profiles.some((p) => {
+        const pEmail = (p.email || '').trim().toLowerCase();
+        return pEmail === inputClean || pEmail.split('@')[0] === inputClean;
+      })
     ) {
       try {
-        const { data: directProfile } = await sbLogin
-          .from('profiles')
-          .select('*')
-          .ilike('email', inputClean)
-          .maybeSingle();
-        if (directProfile) {
+        const directQuery = email.includes('@')
+          ? sbLogin
+              .from('profiles')
+              .select('*')
+              .ilike('email', inputClean)
+              .order('updated_at', { ascending: false })
+              .limit(5)
+          : sbLogin
+              .from('profiles')
+              .select('*')
+              .or(`email.ilike.${inputClean},email.ilike.${inputClean}@%`)
+              .order('updated_at', { ascending: false })
+              .limit(5);
+
+        const { data: directProfiles } = await directQuery;
+        if (Array.isArray(directProfiles) && directProfiles.length > 0) {
+          const ids = directProfiles.map((p: any) => p.id);
           const { data: roleRows } = await sbLogin
             .from('user_roles')
-            .select('role')
-            .eq('user_id', directProfile.id);
-          const roles = Array.isArray(roleRows) ? roleRows.map((r: any) => r.role as UserRole) : [];
-          const resolvedRole: UserRole = roles.includes('super_admin')
-            ? 'super_admin'
-            : roles[0] || (directProfile.role as UserRole) || 'student';
-          profiles = [
-            ...profiles,
-            {
-              id: fromDbUuid(directProfile.id),
-              school_id: directProfile.school_id ? fromDbUuid(directProfile.school_id) : null,
-              full_name: directProfile.full_name,
-              email: directProfile.email,
-              phone: directProfile.phone || '',
-              avatar_url: directProfile.avatar_url || undefined,
+            .select('user_id, role')
+            .in('user_id', ids);
+          const rolesMap = new Map<string, UserRole[]>();
+          if (Array.isArray(roleRows)) {
+            roleRows.forEach((r: any) => {
+              const arr = rolesMap.get(r.user_id) || [];
+              if (r.role) arr.push(r.role as UserRole);
+              rolesMap.set(r.user_id, arr);
+            });
+          }
+
+          directProfiles.forEach((dp: any) => {
+            const roles = rolesMap.get(dp.id) || [];
+            const resolvedRole: UserRole = roles.includes('super_admin')
+              ? 'super_admin'
+              : roles[0] || (dp.role as UserRole) || 'student';
+            profiles.push({
+              id: fromDbUuid(dp.id),
+              school_id: dp.school_id ? fromDbUuid(dp.school_id) : null,
+              full_name: dp.full_name,
+              email: dp.email,
+              phone: dp.phone || '',
+              avatar_url: dp.avatar_url || undefined,
               role: resolvedRole,
               password:
-                typeof directProfile.password === 'string' && directProfile.password.length > 0
-                  ? directProfile.password
+                typeof dp.password === 'string' && dp.password.length > 0
+                  ? dp.password
                   : undefined,
-              created_at: directProfile.created_at,
-              updated_at: directProfile.updated_at,
-            },
-          ];
+              created_at: dp.created_at,
+              updated_at: dp.updated_at,
+            });
+          });
         }
       } catch {
         // Ignore targeted lookup error
@@ -386,8 +470,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const pEmail = (p.email || '').trim().toLowerCase();
       const isEmailMatch = pEmail === inputClean;
       const isIdMatch = (p.id || '').trim().toLowerCase() === inputClean;
-      const isNisnInEmail = p.role === 'student' && pEmail.startsWith(inputClean + '@');
-      return (isEmailMatch || isIdMatch || isNisnInEmail) && matchesPassword(p.password);
+      const isUsernamePrefix = pEmail.includes('@') && pEmail.split('@')[0] === inputClean;
+      return (isEmailMatch || isIdMatch || isUsernamePrefix) && matchesPassword(p.password);
     });
 
     // Jika input berupa NIP proktor dengan profil tertaut
@@ -450,11 +534,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!found) {
       setIsLoading(false);
+      if (!isSupabaseReady()) {
+        return {
+          success: false,
+          error:
+            syncRes.error ||
+            'Koneksi Supabase belum aktif di environment ini (VITE_SUPABASE_URL / SUPABASE_URL dan VITE_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY belum terpasang lengkap).',
+        };
+      }
       if (isSupabaseReady() && !syncRes.ok && syncRes.error) {
         return {
           success: false,
           error: `Gagal sinkronisasi database Supabase (${syncRes.error}). Pastikan skrip SQL Editor di Supabase sudah dijalankan.`,
         };
+      }
+      if (supabaseAuthErrorMsg) {
+        const lowerAuthErr = supabaseAuthErrorMsg.toLowerCase();
+        if (lowerAuthErr.includes('email not confirmed')) {
+          return {
+            success: false,
+            error:
+              'Email akun belum dikonfirmasi di Supabase Authentication. Aktifkan opsi "Auto Confirm User" pada menu Authentication → Users di Supabase.',
+          };
+        }
+        if (
+          lowerAuthErr.includes('invalid api key') ||
+          lowerAuthErr.includes('failed to fetch') ||
+          lowerAuthErr.includes('fetch')
+        ) {
+          return {
+            success: false,
+            error: `Gagal terhubung ke Supabase Auth (${supabaseAuthErrorMsg}). Periksa URL dan Anon Key Supabase.`,
+          };
+        }
       }
       return { success: false, error: 'Username / ID Pengguna atau kata sandi tidak cocok. Silakan periksa kembali.' };
     }

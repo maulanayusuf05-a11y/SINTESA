@@ -665,6 +665,12 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
                 <strong>SQL Editor Supabase</strong> di bawah ini agar aplikasi berjalan stabil.
               </div>
             )}
+
+            {dbHealth?.error && (!dbHealth.connected || !dbHealth.tablesReady) && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                <strong>Detail Koneksi Supabase:</strong> <span className="font-mono">{dbHealth.error}</span>
+              </div>
+            )}
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">

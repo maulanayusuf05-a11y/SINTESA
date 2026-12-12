@@ -228,6 +228,24 @@ class MultiTenantStore {
     };
   }
 
+  private hasProfile(uid?: string | null): boolean {
+    if (!uid || !isUuid(toDbUuid(uid))) return false;
+    const dbUid = toDbUuid(uid);
+    return this.getProfiles().some((p) => toDbUuid(p.id) === dbUid);
+  }
+
+  private hasClass(cid?: string | null): boolean {
+    if (!cid || !isUuid(toDbUuid(cid))) return false;
+    const dbCid = toDbUuid(cid);
+    return this.getClasses().some((c) => toDbUuid(c.id) === dbCid);
+  }
+
+  private hasProctor(pid?: string | null): boolean {
+    if (!pid || !isUuid(toDbUuid(pid))) return false;
+    const dbPid = toDbUuid(pid);
+    return this.getProctors().some((p) => toDbUuid(p.id) === dbPid);
+  }
+
   private toDbStudent(s: Student) {
     const validBirthDate =
       typeof s.birth_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.birth_date.trim())
@@ -236,12 +254,12 @@ class MultiTenantStore {
     return {
       id: toDbUuid(s.id),
       school_id: toDbUuid(s.school_id),
-      user_id: s.user_id ? toDbUuid(s.user_id) : null,
+      user_id: s.user_id && this.hasProfile(s.user_id) ? toDbUuid(s.user_id) : null,
       nisn: s.nisn,
       nis: s.nis || null,
       full_name: s.full_name,
       gender: s.gender,
-      class_id: s.class_id ? toDbUuid(s.class_id) : null,
+      class_id: s.class_id && this.hasClass(s.class_id) ? toDbUuid(s.class_id) : null,
       class_name: s.class_name || null,
       birth_date: validBirthDate,
       is_active: s.is_active !== false,
@@ -253,7 +271,7 @@ class MultiTenantStore {
     return {
       id: toDbUuid(p.id),
       school_id: toDbUuid(p.school_id),
-      user_id: p.user_id ? toDbUuid(p.user_id) : null,
+      user_id: p.user_id && this.hasProfile(p.user_id) ? toDbUuid(p.user_id) : null,
       nip: p.nip || null,
       full_name: p.full_name,
       phone: p.phone || null,
@@ -386,6 +404,45 @@ class MultiTenantStore {
         }
         if (profilesRes.error) {
           return { ok: false, error: profilesRes.error.message };
+        }
+
+        const tableErrors = [
+          { name: 'user_roles', err: userRolesRes.error },
+          { name: 'classes', err: classesRes.error },
+          { name: 'students', err: studentsRes.error },
+          { name: 'proctors', err: proctorsRes.error },
+          { name: 'subjects', err: subjectsRes.error },
+          { name: 'question_banks', err: banksRes.error },
+          { name: 'questions', err: questionsRes.error },
+          { name: 'question_options', err: optionsRes.error },
+          { name: 'exams', err: examsRes.error },
+          { name: 'exam_tokens', err: tokensRes.error },
+          { name: 'exam_sessions', err: sessionsRes.error },
+          { name: 'student_answers', err: answersRes.error },
+          { name: 'exam_results', err: resultsRes.error },
+          { name: 'app_collections', err: collectionsRes.error },
+        ].filter((t) => Boolean(t.err));
+
+        if (tableErrors.length > 0) {
+          console.warn(
+            '[Supabase Sync Table Warnings]',
+            tableErrors.map((t) => `${t.name}: ${t.err.message}`)
+          );
+          const missingTableErr = tableErrors.find((t) => {
+            const msg = String(t.err?.message || '').toLowerCase();
+            return (
+              msg.includes('does not exist') ||
+              msg.includes('could not find the table') ||
+              t.err?.code === '42P01' ||
+              t.err?.code === 'PGRST205'
+            );
+          });
+          if (missingTableErr) {
+            return {
+              ok: false,
+              error: `Tabel "${missingTableErr.name}" belum tersedia di Supabase (${missingTableErr.err.message}).`,
+            };
+          }
         }
 
         if (Array.isArray(schoolsRes.data)) {
@@ -728,7 +785,6 @@ class MultiTenantStore {
 
     await client.from('user_roles').upsert(
       {
-        id: generateUuid(),
         user_id: toDbUuid(params.profile.id),
         role: params.profile.role,
         school_id: toDbUuid(params.school.id),
@@ -975,7 +1031,6 @@ class MultiTenantStore {
         if (!res.error) {
           await sb.from('user_roles').upsert(
             {
-              id: generateUuid(),
               user_id: toDbUuid(savedProfile.id),
               role: savedProfile.role,
               school_id: savedProfile.school_id ? toDbUuid(savedProfile.school_id) : null,
@@ -1386,7 +1441,10 @@ class MultiTenantStore {
             title: saved.title,
             grade_level: saved.grade_level,
             description: saved.description || null,
-            created_by: saved.created_by && isUuid(saved.created_by) ? toDbUuid(saved.created_by) : null,
+            created_by:
+              saved.created_by && this.hasProfile(saved.created_by)
+                ? toDbUuid(saved.created_by)
+                : null,
             total_questions: saved.total_questions,
             created_at: saved.created_at,
             updated_at: saved.updated_at,
@@ -1649,7 +1707,10 @@ class MultiTenantStore {
             status: exam.status,
             randomize_questions: exam.randomize_questions,
             randomize_options: exam.randomize_options,
-            created_by: exam.created_by && isUuid(exam.created_by) ? toDbUuid(exam.created_by) : null,
+            created_by:
+              exam.created_by && this.hasProfile(exam.created_by)
+                ? toDbUuid(exam.created_by)
+                : null,
             created_at: exam.created_at,
           },
           { onConflict: 'id' }
@@ -1706,7 +1767,10 @@ class MultiTenantStore {
             exam_id: toDbUuid(token.exam_id),
             token_code: token.token_code,
             valid_until: token.valid_until,
-            created_by: token.created_by && isUuid(token.created_by) ? toDbUuid(token.created_by) : null,
+            created_by:
+              token.created_by && this.hasProfile(token.created_by)
+                ? toDbUuid(token.created_by)
+                : null,
             is_active: token.is_active,
           },
           { onConflict: 'id' }
@@ -1742,7 +1806,10 @@ class MultiTenantStore {
             school_id: toDbUuid(session.school_id),
             exam_id: toDbUuid(session.exam_id),
             student_id: toDbUuid(session.student_id),
-            proctor_id: session.proctor_id ? toDbUuid(session.proctor_id) : null,
+            proctor_id:
+              session.proctor_id && this.hasProctor(session.proctor_id)
+                ? toDbUuid(session.proctor_id)
+                : null,
             status: session.status,
             started_at: session.started_at || null,
             finished_at: session.finished_at || null,
@@ -1888,12 +1955,13 @@ class MultiTenantStore {
     return newLog;
   }
 
-  // Pemeriksaan status koneksi & kesiapan tabel SQL di Supabase
+  // Pemeriksaan status koneksi & kesiapan seluruh tabel SQL di Supabase
   async checkSupabaseHealth(): Promise<{
     configured: boolean;
     connected: boolean;
     tablesReady: boolean;
     missingTables: string[];
+    superAdminCount?: number;
     error?: string;
   }> {
     await ensureSupabaseConfigured();
@@ -1911,15 +1979,25 @@ class MultiTenantStore {
     const requiredTables = [
       'schools',
       'profiles',
+      'user_roles',
+      'academic_years',
+      'semesters',
       'classes',
       'students',
+      'proctors',
+      'subjects',
       'question_banks',
       'questions',
+      'question_options',
       'exams',
+      'exam_questions',
+      'exam_schedules',
       'exam_tokens',
+      'exam_participants',
       'exam_sessions',
       'student_answers',
       'exam_results',
+      'audit_logs',
       'app_collections',
     ];
 
@@ -1940,12 +2018,24 @@ class MultiTenantStore {
       }
     }
 
+    let superAdminCount: number | undefined;
+    if (!missingTables.includes('profiles')) {
+      const saRes = await client
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'super_admin');
+      if (!saRes.error && typeof saRes.count === 'number') {
+        superAdminCount = saRes.count;
+      }
+    }
+
     const connected = !firstError || missingTables.length < requiredTables.length;
     return {
       configured: true,
       connected,
       tablesReady: missingTables.length === 0,
       missingTables,
+      superAdminCount,
       error: firstError,
     };
   }

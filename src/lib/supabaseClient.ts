@@ -6,7 +6,11 @@ import { safeStorage } from './safeStorage';
 // ============================================================================
 export const getSupabaseConfig = () => {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-  const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const envKey = (
+    import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    ''
+  ).trim();
 
   if (typeof window !== 'undefined') {
     const customConfig = safeStorage.getItem('edujian_supabase_custom_config');

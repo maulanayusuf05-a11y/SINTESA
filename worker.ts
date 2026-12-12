@@ -20,8 +20,10 @@ interface WorkerEnv {
   CLOUDFLARE_AI_MODEL?: string;
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
   AI?: WorkersAiBinding;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
@@ -207,7 +209,13 @@ export default {
       const openaiOk = Boolean(env.OPENAI_API_KEY);
       const workersAiOk = Boolean(env.AI);
       const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim();
-      const supabaseAnonKey = (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim();
+      const supabaseAnonKey = (
+        env.VITE_SUPABASE_ANON_KEY ||
+        env.SUPABASE_ANON_KEY ||
+        env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        env.SUPABASE_PUBLISHABLE_KEY ||
+        ''
+      ).trim();
       return jsonResponse({
         ok: true,
         runtime: 'cloudflare-worker',
@@ -224,7 +232,13 @@ export default {
     if (pathname === '/api/config' && request.method === 'GET') {
       return jsonResponse({
         supabaseUrl: (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim(),
-        supabaseAnonKey: (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim(),
+        supabaseAnonKey: (
+          env.VITE_SUPABASE_ANON_KEY ||
+          env.SUPABASE_ANON_KEY ||
+          env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+          env.SUPABASE_PUBLISHABLE_KEY ||
+          ''
+        ).trim(),
       });
     }
 

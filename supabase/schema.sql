@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS public.user_roles (
     CONSTRAINT unique_user_role UNIQUE (user_id, role)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_user_role_unique ON public.user_roles(user_id, role);
+
 -- 4. TABEL: academic_years (Tahun Ajaran)
 CREATE TABLE IF NOT EXISTS public.academic_years (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -294,6 +296,7 @@ CREATE TABLE IF NOT EXISTS public.student_answers (
 );
 
 ALTER TABLE public.student_answers ADD COLUMN IF NOT EXISTS answer_payload JSONB DEFAULT '{}'::jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_student_answers_session_question_unique ON public.student_answers(session_id, question_id);
 
 -- 20. TABEL: exam_results (Rekapitulasi Nilai Ujian)
 CREATE TABLE IF NOT EXISTS public.exam_results (
