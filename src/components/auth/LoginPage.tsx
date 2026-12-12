@@ -37,12 +37,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setErrorMessage(null);
     setIsLoading(true);
 
-    const res = await login(identifier, password);
-    setIsLoading(false);
-    if (!res.success) {
+    try {
+      const res = await login(identifier, password);
+      if (!res.success) {
+        setErrorMessage(
+          res.error || 'ID Pengguna atau password tidak sesuai. Periksa kembali data login Anda.'
+        );
+      }
+    } catch (err: any) {
       setErrorMessage(
-        res.error || 'ID Pengguna atau password tidak sesuai. Periksa kembali data login Anda.'
+        err?.message || 'Terjadi gangguan koneksi saat memverifikasi akun. Silakan coba lagi.'
       );
+    } finally {
+      setIsLoading(false);
     }
   };
 

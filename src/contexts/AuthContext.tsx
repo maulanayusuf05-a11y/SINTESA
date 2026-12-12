@@ -210,8 +210,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Login Email / Username / NISN & Password
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-
     const syncRes = await tenantStore.syncFromSupabase();
     setAllSchools(tenantStore.getSchools());
 
@@ -220,7 +218,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cachedProfiles = tenantStore.getProfiles();
 
     if (!isSupabaseReady() && cachedProfiles.length === 0) {
-      setIsLoading(false);
       return {
         success: false,
         error:
@@ -232,29 +229,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // 1. Coba via Supabase Auth jika online & terkonfigurasi
     let supabaseAuthErrorMsg: string | null = null;
     if (isSupabaseReady() && sbLogin) {
-      let authEmailCandidate = email.includes('@') ? email.trim() : '';
+      const candidateEmails: string[] = [];
+      const addCandidate = (raw?: string | null) => {
+        const cleaned = (raw || '').trim();
+        if (cleaned.includes('@') && !candidateEmails.some((c) => c.toLowerCase() === cleaned.toLowerCase())) {
+          candidateEmails.push(cleaned);
+        }
+      };
 
-      // Jika pengguna mengisi username tanpa '@', cari email terdaftar pada tabel profiles
-      if (!authEmailCandidate && inputClean) {
-        const localMatch = cachedProfiles.find((p) => {
-          const pEmail = (p.email || '').trim().toLowerCase();
-          return (
-            pEmail.includes('@') &&
-            (pEmail === inputClean || pEmail.split('@')[0] === inputClean)
-          );
-        });
-        if (localMatch?.email) {
-          authEmailCandidate = localMatch.email.trim();
-        } else {
+      if (email.includes('@')) {
+        addCandidate(email.trim());
+      } else if (inputClean) {
+        const localMatches = cachedProfiles
+          .filter((p) => {
+            const pEmail = (p.email || '').trim().toLowerCase();
+            const pName = (p.full_name || '').trim().toLowerCase();
+            return (
+              pEmail.includes('@') &&
+              (pEmail === inputClean || pEmail.split('@')[0] === inputClean || pName === inputClean)
+            );
+          })
+          .sort((a, b) => (a.role === 'super_admin' ? -1 : b.role === 'super_admin' ? 1 : 0));
+
+        localMatches.forEach((m) => addCandidate(m.email));
+
+        if (candidateEmails.length === 0) {
           try {
             const { data: lookupRows } = await sbLogin
               .from('profiles')
-              .select('email, updated_at')
-              .ilike('email', `${inputClean}@%`)
+              .select('email, role, updated_at')
+              .or(`email.ilike.${inputClean}@%,full_name.ilike.${inputClean}`)
               .order('updated_at', { ascending: false })
-              .limit(1);
-            if (Array.isArray(lookupRows) && lookupRows[0]?.email) {
-              authEmailCandidate = String(lookupRows[0].email).trim();
+              .limit(5);
+            if (Array.isArray(lookupRows)) {
+              const sorted = [...lookupRows].sort((a: any, b: any) =>
+                a?.role === 'super_admin' ? -1 : b?.role === 'super_admin' ? 1 : 0
+              );
+              sorted.forEach((r: any) => addCandidate(r?.email));
             }
           } catch {
             // Ignore username lookup error
@@ -262,15 +273,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      if (authEmailCandidate.includes('@')) {
+      for (const authEmailCandidate of candidateEmails) {
         try {
           const { data: authData, error: authError } = await sbLogin.auth.signInWithPassword({
             email: authEmailCandidate,
             password,
           });
           if (authError) {
-            supabaseAuthErrorMsg = authError.message || null;
-          } else if (authData.user) {
+            supabaseAuthErrorMsg = authError.message || supabaseAuthErrorMsg;
+            if (authError.message?.toLowerCase().includes('email not confirmed')) {
+              break;
+            }
+            continue;
+          }
+          if (authData.user) {
             const authUid = authData.user.id;
             const authEmail = (authData.user.email || authEmailCandidate).trim();
 
@@ -316,7 +332,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             if (!profileData && !resolvedRole) {
               await sbLogin.auth.signOut().catch(() => {});
-              setIsLoading(false);
               return {
                 success: false,
                 error:
@@ -362,7 +377,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (loggedIn.school_id) {
               const school = tenantStore.getSchools().find((s) => s.id === loggedIn.school_id);
               if (school && school.status === 'suspended') {
-                setIsLoading(false);
                 return {
                   success: false,
                   error: 'Akun sekolah sedang dinonaktifkan oleh Administrator Pusat.',
@@ -382,7 +396,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               entity_id: loggedIn.id,
               details: { role: loggedIn.role, via: 'supabase_auth' },
             });
-            setIsLoading(false);
             return { success: true };
           }
         } catch (e: any) {
@@ -533,7 +546,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (!found) {
-      setIsLoading(false);
       if (!isSupabaseReady()) {
         return {
           success: false,
@@ -577,7 +589,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .getProctors(found.school_id)
         .find((pr) => pr.user_id === found!.id);
       if (proctorRec && proctorRec.is_active === false) {
-        setIsLoading(false);
         return { success: false, error: 'Akun pengawas Anda sedang dinonaktifkan oleh Admin Sekolah.' };
       }
     }
@@ -591,7 +602,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             st.nisn.toLowerCase() === found!.email.split('@')[0].toLowerCase()
         );
       if (studentRec && studentRec.is_active === false) {
-        setIsLoading(false);
         return { success: false, error: 'Akun peserta Anda sedang dinonaktifkan oleh Admin Sekolah.' };
       }
     }
@@ -600,7 +610,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (found.school_id) {
       const school = tenantStore.getSchools().find((s) => s.id === found!.school_id);
       if (school && school.status === 'suspended') {
-        setIsLoading(false);
         return { success: false, error: 'Akun sekolah sedang dinonaktifkan oleh Administrator Pusat.' };
       }
     }
@@ -619,25 +628,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       details: { role: found.role },
     });
 
-    setIsLoading(false);
     return { success: true };
   };
 
   // Login Khusus Siswa menggunakan NPSN Sekolah + NISN Siswa
   const loginStudent = async (schoolNpsn: string, nisn: string): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
     await tenantStore.syncFromSupabase();
 
     const schools = tenantStore.getSchools();
     const school = schools.find((s) => s.npsn === schoolNpsn.trim());
 
     if (!school) {
-      setIsLoading(false);
       return { success: false, error: `Sekolah dengan NPSN ${schoolNpsn} tidak ditemukan.` };
     }
 
     if (school.status === 'suspended') {
-      setIsLoading(false);
       return { success: false, error: 'Akses ujian sekolah ini sedang dinonaktifkan.' };
     }
 
@@ -645,7 +650,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const student = students.find((st) => st.nisn === nisn.trim());
 
     if (!student) {
-      setIsLoading(false);
       return { success: false, error: `Peserta didik dengan NISN ${nisn} tidak terdaftar di ${school.name}.` };
     }
 
@@ -675,27 +679,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       details: { nisn: student.nisn, school_npsn: school.npsn, class: student.class_name },
     });
 
-    setIsLoading(false);
     return { success: true };
   };
 
   // Registrasi Otomatis Sekolah Baru (Sinkron ke Server & Supabase + Cache Lokal)
   const registerSchool = async (data: RegisterSchoolData): Promise<{ success: boolean; error?: string; schoolId?: string }> => {
-    setIsLoading(true);
-
     await tenantStore.syncFromSupabase();
 
     // Validasi NPSN unik
     const schools = tenantStore.getSchools();
     if (schools.some((s) => s.npsn === data.npsn.trim())) {
-      setIsLoading(false);
       return { success: false, error: `NPSN ${data.npsn} sudah terdaftar dalam sistem.` };
     }
 
     // Validasi Email / Username unik
     const profiles = tenantStore.getProfiles();
     if (profiles.some((p) => p.email.toLowerCase() === data.email.trim().toLowerCase())) {
-      setIsLoading(false);
       return { success: false, error: `Username / Email ${data.email} sudah digunakan oleh akun lain.` };
     }
 
@@ -789,7 +788,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         subjects: createdSubjects,
       });
       if (!sbRes.ok) {
-        setIsLoading(false);
         return { success: false, error: sbRes.error || 'Gagal menyimpan registrasi ke Supabase.' };
       }
     }
@@ -823,7 +821,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     safeStorage.setItem('edujian_active_session', JSON.stringify(newAdminProfile));
 
     await flushServerSync();
-    setIsLoading(false);
     return { success: true, schoolId: newSchoolId };
   };
 

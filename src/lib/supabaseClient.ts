@@ -104,9 +104,10 @@ export async function ensureSupabaseConfigured(): Promise<boolean> {
       const data = await resp.json();
       const url = typeof data?.supabaseUrl === 'string' ? data.supabaseUrl.trim() : '';
       const anonKey = typeof data?.supabaseAnonKey === 'string' ? data.supabaseAnonKey.trim() : '';
-      runtimeConfigChecked = true;
       if (url.startsWith('https://') && anonKey) {
-        return Boolean(initClient(url, anonKey));
+        const ok = Boolean(initClient(url, anonKey));
+        if (ok) runtimeConfigChecked = true;
+        return ok;
       }
       return false;
     } catch {
