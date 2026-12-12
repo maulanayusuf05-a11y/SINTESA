@@ -38,6 +38,9 @@ function jsonResponse(data: unknown, status = 200): Response {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     },
   });
 }
@@ -183,10 +186,23 @@ function resolveProviderOrder(
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
     const openAiModel = env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL;
     const workersAiModel = env.CLOUDFLARE_AI_MODEL || DEFAULT_WORKERS_AI_MODEL;
 
-    if (url.pathname === '/api/health' && request.method === 'GET') {
+    if (pathname.startsWith('/api/') && request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
+
+    if (pathname === '/api/health' && request.method === 'GET') {
       const geminiOk = Boolean(env.GEMINI_API_KEY);
       const openaiOk = Boolean(env.OPENAI_API_KEY);
       const workersAiOk = Boolean(env.AI);
@@ -205,14 +221,14 @@ export default {
       });
     }
 
-    if (url.pathname === '/api/config' && request.method === 'GET') {
+    if (pathname === '/api/config' && request.method === 'GET') {
       return jsonResponse({
         supabaseUrl: (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim(),
         supabaseAnonKey: (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim(),
       });
     }
 
-    if (url.pathname === '/api/ai/generate-questions' && request.method === 'POST') {
+    if (pathname === '/api/ai/generate-questions' && request.method === 'POST') {
       try {
         const configured = getConfiguredProviders(env);
         if (configured.length === 0) {
@@ -311,7 +327,7 @@ export default {
       }
     }
 
-    if (url.pathname === '/api/ai/parse-document' && request.method === 'POST') {
+    if (pathname === '/api/ai/parse-document' && request.method === 'POST') {
       try {
         const configured = getConfiguredProviders(env);
         if (configured.length === 0) {
@@ -426,7 +442,7 @@ export default {
       }
     }
 
-    if (url.pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/')) {
       return jsonResponse({ ok: false, error: 'Endpoint API tidak ditemukan.' }, 404);
     }
 

@@ -45,6 +45,7 @@ import {
   flushServerSync,
   pushBatchToServer,
 } from './serverSync';
+import { safeStorage } from './safeStorage';
 
 export {
   getSupabaseConfig,
@@ -76,26 +77,12 @@ export async function ensureSupabaseConfigured(): Promise<boolean> {
 }
 
 // ============================================================================
-// KONFIGURASI BOOTSTRAP PRODUKSI (Hanya 1 Akun Super Admin Awal)
+// KONFIGURASI AWAL KOLEKSI (Seluruh Akun Super Admin & Data Disimpan di Supabase)
 // ============================================================================
-
-export const SUPER_ADMIN_BOOTSTRAP_ID = '20000000-0000-4000-8000-000000000001';
 
 const INITIAL_SCHOOLS: School[] = [];
 
-const INITIAL_PROFILES: (Profile & { role: UserRole; password?: string })[] = [
-  {
-    id: SUPER_ADMIN_BOOTSTRAP_ID,
-    school_id: null,
-    full_name: 'Administrator Pusat SINTESA',
-    email: 'admin@kemdikbud.edujian.id',
-    phone: '',
-    role: 'super_admin',
-    password: 'password123',
-    created_at: '2025-01-01T00:00:00Z',
-    updated_at: '2025-01-01T00:00:00Z',
-  },
-];
+const INITIAL_PROFILES: (Profile & { role: UserRole; password?: string })[] = [];
 
 const INITIAL_CLASSES: ClassRoom[] = [];
 
@@ -125,9 +112,11 @@ const INITIAL_LOGS: AuditLog[] = [];
 // MULTI-TENANT STORE (Supabase PostgreSQL Online + Cache Browser Lokal)
 // ============================================================================
 class MultiTenantStore {
+  private activeSyncPromise: Promise<{ ok: boolean; error?: string }> | null = null;
+
   private get<T>(key: string, defaultValue: T): T {
     try {
-      const data = localStorage.getItem(`edujian_${key}`);
+      const data = safeStorage.getItem(`edujian_${key}`);
       return data ? JSON.parse(data) : defaultValue;
     } catch {
       return defaultValue;
@@ -137,7 +126,7 @@ class MultiTenantStore {
   private setLocalCacheOnly<T>(key: string, value: T): void {
     try {
       const fullKey = `edujian_${key}`;
-      localStorage.setItem(fullKey, JSON.stringify(value));
+      safeStorage.setItem(fullKey, JSON.stringify(value));
     } catch (e) {
       console.error('Storage full or error', e);
     }
@@ -146,11 +135,42 @@ class MultiTenantStore {
   private set<T>(key: string, value: T): void {
     try {
       const fullKey = `edujian_${key}`;
-      localStorage.setItem(fullKey, JSON.stringify(value));
+      safeStorage.setItem(fullKey, JSON.stringify(value));
       void pushKeyToServer(fullKey, value);
     } catch (e) {
       console.error('Storage full or error', e);
     }
+  }
+
+  private getActiveActor(fallbackId: string): { user_id: string; user_role: UserRole; user_email: string } {
+    try {
+      const raw = safeStorage.getItem('edujian_active_session');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.id) {
+          return {
+            user_id: String(parsed.id),
+            user_role: (parsed.role as UserRole) || 'super_admin',
+            user_email: String(parsed.email || 'system@sintesa'),
+          };
+        }
+      }
+    } catch {
+      // Ignore parse error
+    }
+    const existingSuperAdmin = this.getProfiles().find((p) => p.role === 'super_admin');
+    if (existingSuperAdmin) {
+      return {
+        user_id: existingSuperAdmin.id,
+        user_role: 'super_admin',
+        user_email: existingSuperAdmin.email,
+      };
+    }
+    return {
+      user_id: toDbUuid(fallbackId || 'system'),
+      user_role: 'super_admin',
+      user_email: 'system@sintesa',
+    };
   }
 
   // Helper konversi record ke format tabel PostgreSQL Supabase
@@ -179,7 +199,7 @@ class MultiTenantStore {
   }
 
   private toDbProfile(profile: Profile & { role: UserRole; password?: string }) {
-    return {
+    const row: Record<string, unknown> = {
       id: toDbUuid(profile.id),
       school_id: profile.school_id ? toDbUuid(profile.school_id) : null,
       full_name: profile.full_name,
@@ -187,10 +207,13 @@ class MultiTenantStore {
       phone: profile.phone || null,
       avatar_url: profile.avatar_url || null,
       role: profile.role || 'student',
-      password: profile.password || 'password123',
       created_at: profile.created_at || new Date().toISOString(),
       updated_at: profile.updated_at || new Date().toISOString(),
     };
+    if (typeof profile.password === 'string' && profile.password.length > 0) {
+      row.password = profile.password;
+    }
+    return row;
   }
 
   private toDbClass(c: ClassRoom) {
@@ -274,109 +297,154 @@ class MultiTenantStore {
     await this.supabaseWriteChain;
   }
 
-  // Tarik seluruh data multi-tenant (14 tabel relasional + app_collections) dari Supabase ke cache lokal
-  async syncFromSupabase(): Promise<{ ok: boolean; error?: string }> {
-    await ensureSupabaseConfigured();
-    const client = getSupabaseClient();
+  private async fetchAllRows(
+    client: SupabaseClient,
+    table: string,
+    columns = '*',
+    orderColumn = 'created_at',
+    ascending = true,
+    maxPages = 20
+  ): Promise<{ data: any[] | null; error: any }> {
+    const pageSize = 1000;
+    const rows: any[] = [];
+    for (let page = 0; page < maxPages; page++) {
+      const from = page * pageSize;
+      const to = from + pageSize - 1;
+      const res = await client
+        .from(table)
+        .select(columns)
+        .order(orderColumn, { ascending })
+        .range(from, to);
+      if (res.error) {
+        return { data: null, error: res.error };
+      }
+      if (!Array.isArray(res.data) || res.data.length === 0) break;
+      rows.push(...res.data);
+      if (res.data.length < pageSize) break;
+    }
+    return { data: rows, error: null };
+  }
 
-    if (!isSupabaseReady() || !client) {
-      return syncStoreWithServer();
+  // Tarik seluruh data multi-tenant (tabel relasional + user_roles + exam_results + app_collections) dari Supabase ke cache lokal
+  async syncFromSupabase(): Promise<{ ok: boolean; error?: string }> {
+    if (this.activeSyncPromise) {
+      return this.activeSyncPromise;
     }
 
-    await this.flushSupabaseWrites();
-    await flushServerSync();
+    this.activeSyncPromise = (async () => {
+      await ensureSupabaseConfigured();
+      const client = getSupabaseClient();
 
-    try {
-      const [
-        schoolsRes,
-        profilesRes,
-        classesRes,
-        studentsRes,
-        proctorsRes,
-        subjectsRes,
-        banksRes,
-        questionsRes,
-        optionsRes,
-        examsRes,
-        tokensRes,
-        sessionsRes,
-        answersRes,
-        logsRes,
-        collectionsRes,
-      ] = await Promise.all([
-        client.from('schools').select('*').order('created_at', { ascending: true }).limit(2000),
-        client.from('profiles').select('*').order('created_at', { ascending: true }).limit(10000),
-        client.from('classes').select('*').order('grade_level', { ascending: true }).limit(5000),
-        client.from('students').select('*').order('created_at', { ascending: true }).limit(10000),
-        client.from('proctors').select('*').order('created_at', { ascending: true }).limit(5000),
-        client.from('subjects').select('*').order('created_at', { ascending: true }).limit(5000),
-        client.from('question_banks').select('*').order('created_at', { ascending: true }).limit(5000),
-        client.from('questions').select('*').order('question_number', { ascending: true }).limit(10000),
-        client.from('question_options').select('*').order('option_key', { ascending: true }).limit(20000),
-        client.from('exams').select('*').order('created_at', { ascending: true }).limit(5000),
-        client.from('exam_tokens').select('*').order('created_at', { ascending: true }).limit(5000),
-        client.from('exam_sessions').select('*').order('created_at', { ascending: true }).limit(10000),
-        client.from('student_answers').select('*').order('updated_at', { ascending: true }).limit(20000),
-        client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200),
-        client.from('app_collections').select('collection_key, data').order('updated_at', { ascending: true }).limit(5000),
-      ]);
-
-      if (schoolsRes.error) {
-        return { ok: false, error: schoolsRes.error.message };
-      }
-      if (profilesRes.error) {
-        return { ok: false, error: profilesRes.error.message };
+      if (!isSupabaseReady() || !client) {
+        return syncStoreWithServer();
       }
 
-      if (Array.isArray(schoolsRes.data)) {
-        const mappedSchools: School[] = schoolsRes.data.map((r: any) => ({
-          id: fromDbUuid(r.id),
-          npsn: r.npsn,
-          name: r.name,
-          education_level: (r.education_level as 'SD' | 'MI') || 'SD',
-          school_type: (r.school_type as 'negeri' | 'swasta') || 'negeri',
-          address: r.address || '',
-          province: r.province || '-',
-          city_regency: r.city_regency || '-',
-          district: r.district || '-',
-          postal_code: r.postal_code || undefined,
-          phone: r.phone || '',
-          email: r.email || '',
-          principal_name: r.principal_name || '',
-          principal_nip: r.principal_nip || '',
-          academic_year: r.academic_year || '2025/2026',
-          logo_url: r.logo_url || '',
-          status: (r.status as SchoolStatus) || 'active',
-          created_at: r.created_at,
-          updated_at: r.updated_at,
-        }));
-        this.setLocalCacheOnly('schools', mappedSchools);
-      }
+      await this.flushSupabaseWrites();
+      await flushServerSync();
 
-      if (!profilesRes.error && Array.isArray(profilesRes.data)) {
-        const mappedProfiles: (Profile & { role: UserRole; password?: string })[] = profilesRes.data.map((r: any) => ({
-          id: fromDbUuid(r.id),
-          school_id: r.school_id ? fromDbUuid(r.school_id) : null,
-          full_name: r.full_name,
-          email: r.email,
-          phone: r.phone || '',
-          avatar_url: r.avatar_url || undefined,
-          role: (r.role as UserRole) || 'student',
-          password: r.password || 'password123',
-          created_at: r.created_at,
-          updated_at: r.updated_at,
-        }));
-        // Pastikan 1 akun Super Admin awal tetap tersedia bila belum ada di tabel profiles Supabase
-        const hasSuperAdmin = mappedProfiles.some((p) => p.role === 'super_admin');
-        if (!hasSuperAdmin) {
-          const localSuperAdmin = this.get<(Profile & { role: UserRole; password?: string })[]>(
-            'profiles',
-            INITIAL_PROFILES
-          ).find((p) => p.role === 'super_admin');
-          mappedProfiles.unshift(localSuperAdmin || INITIAL_PROFILES[0]);
+      try {
+        const [
+          schoolsRes,
+          profilesRes,
+          userRolesRes,
+          classesRes,
+          studentsRes,
+          proctorsRes,
+          subjectsRes,
+          banksRes,
+          questionsRes,
+          optionsRes,
+          examsRes,
+          tokensRes,
+          sessionsRes,
+          answersRes,
+          resultsRes,
+          logsRes,
+          collectionsRes,
+        ] = await Promise.all([
+          this.fetchAllRows(client, 'schools', '*', 'created_at', true),
+          this.fetchAllRows(client, 'profiles', '*', 'created_at', true),
+          this.fetchAllRows(client, 'user_roles', '*', 'created_at', true),
+          this.fetchAllRows(client, 'classes', '*', 'grade_level', true),
+          this.fetchAllRows(client, 'students', '*', 'created_at', true),
+          this.fetchAllRows(client, 'proctors', '*', 'created_at', true),
+          this.fetchAllRows(client, 'subjects', '*', 'created_at', true),
+          this.fetchAllRows(client, 'question_banks', '*', 'created_at', true),
+          this.fetchAllRows(client, 'questions', '*', 'question_number', true),
+          this.fetchAllRows(client, 'question_options', '*', 'option_key', true),
+          this.fetchAllRows(client, 'exams', '*', 'created_at', true),
+          this.fetchAllRows(client, 'exam_tokens', '*', 'created_at', true),
+          this.fetchAllRows(client, 'exam_sessions', '*', 'created_at', true),
+          this.fetchAllRows(client, 'student_answers', '*', 'updated_at', true),
+          this.fetchAllRows(client, 'exam_results', '*', 'graded_at', false),
+          client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200),
+          this.fetchAllRows(client, 'app_collections', 'collection_key, data', 'updated_at', true),
+        ]);
+
+        if (schoolsRes.error) {
+          return { ok: false, error: schoolsRes.error.message };
         }
-        this.setLocalCacheOnly('profiles', mappedProfiles);
-      }
+        if (profilesRes.error) {
+          return { ok: false, error: profilesRes.error.message };
+        }
+
+        if (Array.isArray(schoolsRes.data)) {
+          const mappedSchools: School[] = schoolsRes.data.map((r: any) => ({
+            id: fromDbUuid(r.id),
+            npsn: r.npsn,
+            name: r.name,
+            education_level: (r.education_level as 'SD' | 'MI') || 'SD',
+            school_type: (r.school_type as 'negeri' | 'swasta') || 'negeri',
+            address: r.address || '',
+            province: r.province || '-',
+            city_regency: r.city_regency || '-',
+            district: r.district || '-',
+            postal_code: r.postal_code || undefined,
+            phone: r.phone || '',
+            email: r.email || '',
+            principal_name: r.principal_name || '',
+            principal_nip: r.principal_nip || '',
+            academic_year: r.academic_year || '2025/2026',
+            logo_url: r.logo_url || '',
+            status: (r.status as SchoolStatus) || 'active',
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+          }));
+          this.setLocalCacheOnly('schools', mappedSchools);
+        }
+
+        if (!profilesRes.error && Array.isArray(profilesRes.data)) {
+          const rolesByUserId = new Map<string, UserRole[]>();
+          if (!userRolesRes.error && Array.isArray(userRolesRes.data)) {
+            userRolesRes.data.forEach((ur: any) => {
+              const uid = fromDbUuid(ur.user_id);
+              const arr = rolesByUserId.get(uid) || [];
+              if (ur.role) arr.push(ur.role as UserRole);
+              rolesByUserId.set(uid, arr);
+            });
+          }
+
+          const mappedProfiles: (Profile & { role: UserRole; password?: string })[] = profilesRes.data.map((r: any) => {
+            const pid = fromDbUuid(r.id);
+            const assignedRoles = rolesByUserId.get(pid) || [];
+            const resolvedRole: UserRole = assignedRoles.includes('super_admin')
+              ? 'super_admin'
+              : (assignedRoles[0] || (r.role as UserRole) || 'student');
+            return {
+              id: pid,
+              school_id: r.school_id ? fromDbUuid(r.school_id) : null,
+              full_name: r.full_name,
+              email: r.email,
+              phone: r.phone || '',
+              avatar_url: r.avatar_url || undefined,
+              role: resolvedRole,
+              password: typeof r.password === 'string' && r.password.length > 0 ? r.password : undefined,
+              created_at: r.created_at,
+              updated_at: r.updated_at,
+            };
+          });
+          this.setLocalCacheOnly('profiles', mappedProfiles);
+        }
 
       let syncedClasses = this.get<ClassRoom[]>('classes', INITIAL_CLASSES);
       if (!classesRes.error && Array.isArray(classesRes.data)) {
@@ -575,34 +643,60 @@ class MultiTenantStore {
         this.setLocalCacheOnly('student_answers', mappedAnswers);
       }
 
-      if (!logsRes.error && Array.isArray(logsRes.data)) {
-        const mappedLogs: AuditLog[] = logsRes.data.map((r: any) => ({
-          id: fromDbUuid(r.id),
-          school_id: r.school_id ? fromDbUuid(r.school_id) : null,
-          user_id: fromDbUuid(r.user_id),
-          user_role: r.user_role as UserRole,
-          user_email: r.user_email,
-          action: r.action,
-          entity_type: r.entity_type,
-          entity_id: r.entity_id || undefined,
-          details: r.details || undefined,
-          ip_address: r.ip_address || undefined,
-          created_at: r.created_at,
-        }));
-        this.setLocalCacheOnly('audit_logs', mappedLogs);
-      }
+        if (!resultsRes.error && Array.isArray(resultsRes.data)) {
+          const mappedResults: ExamResult[] = resultsRes.data.map((r: any) => ({
+            id: fromDbUuid(r.id),
+            school_id: fromDbUuid(r.school_id),
+            session_id: fromDbUuid(r.session_id),
+            exam_id: fromDbUuid(r.exam_id),
+            student_id: fromDbUuid(r.student_id),
+            total_questions: Number(r.total_questions) || 0,
+            correct_count: Number(r.correct_count) || 0,
+            wrong_count: Number(r.wrong_count) || 0,
+            empty_count: Number(r.empty_count) || 0,
+            final_score: Number(r.final_score) || 0,
+            is_passed: Boolean(r.is_passed),
+            graded_at: r.graded_at,
+          }));
+          this.setLocalCacheOnly('exam_results', mappedResults);
+        }
 
-      if (!collectionsRes.error && Array.isArray(collectionsRes.data)) {
-        hydrateAppCollectionsFromRows(collectionsRes.data as Array<{ collection_key: string; data: unknown }>);
-      } else if (collectionsRes.error) {
-        console.warn('[Supabase app_collections]', collectionsRes.error.message);
-      }
+        if (!logsRes.error && Array.isArray(logsRes.data)) {
+          const mappedLogs: AuditLog[] = logsRes.data.map((r: any) => ({
+            id: fromDbUuid(r.id),
+            school_id: r.school_id ? fromDbUuid(r.school_id) : null,
+            user_id: fromDbUuid(r.user_id),
+            user_role: r.user_role as UserRole,
+            user_email: r.user_email,
+            action: r.action,
+            entity_type: r.entity_type,
+            entity_id: r.entity_id || undefined,
+            details: r.details || undefined,
+            ip_address: r.ip_address || undefined,
+            created_at: r.created_at,
+          }));
+          this.setLocalCacheOnly('audit_logs', mappedLogs);
+        }
 
-      return { ok: true };
-    } catch (err: any) {
-      console.warn('Supabase syncFromSupabase error:', err);
-      return { ok: false, error: err?.message || 'Gagal sinkronisasi dengan Supabase' };
-    }
+        if (!collectionsRes.error && Array.isArray(collectionsRes.data)) {
+          hydrateAppCollectionsFromRows(
+            collectionsRes.data as Array<{ collection_key: string; data: unknown }>,
+            true
+          );
+        } else if (collectionsRes.error) {
+          console.warn('[Supabase app_collections]', collectionsRes.error.message);
+        }
+
+        return { ok: true };
+      } catch (err: any) {
+        console.warn('Supabase syncFromSupabase error:', err);
+        return { ok: false, error: err?.message || 'Gagal sinkronisasi dengan Supabase' };
+      } finally {
+        this.activeSyncPromise = null;
+      }
+    })();
+
+    return this.activeSyncPromise;
   }
 
   // Registrasi sekolah baru secara atomik ke Supabase (saat Supabase dikonfigurasi)
@@ -710,11 +804,12 @@ class MultiTenantStore {
         );
       }
 
+      const actor = this.getActiveActor(schoolId);
       this.addAuditLog({
         school_id: schoolId,
-        user_id: SUPER_ADMIN_BOOTSTRAP_ID,
-        user_role: 'super_admin',
-        user_email: 'admin@kemdikbud.edujian.id',
+        user_id: actor.user_id,
+        user_role: actor.user_role,
+        user_email: actor.user_email,
         action: 'UPDATE_SCHOOL_STATUS',
         entity_type: 'SCHOOL',
         entity_id: schoolId,
@@ -825,11 +920,12 @@ class MultiTenantStore {
       void deleteSchoolCollectionsFromSupabase(schoolId);
     }
 
+    const actor = this.getActiveActor(schoolId);
     this.addAuditLog({
       school_id: null,
-      user_id: SUPER_ADMIN_BOOTSTRAP_ID,
-      user_role: 'super_admin',
-      user_email: 'admin@kemdikbud.edujian.id',
+      user_id: actor.user_id,
+      user_role: actor.user_role,
+      user_email: actor.user_email,
       action: 'DELETE_SCHOOL',
       entity_type: 'SCHOOL',
       entity_id: schoolId,
@@ -2048,6 +2144,28 @@ class MultiTenantStore {
         if (error) throw error;
       }
 
+      const results = asArr<ExamResult>('edujian_exam_results');
+      if (results.length > 0) {
+        const { error } = await client.from('exam_results').upsert(
+          results.map((r) => ({
+            id: toDbUuid(r.id),
+            school_id: toDbUuid(r.school_id),
+            session_id: toDbUuid(r.session_id),
+            exam_id: toDbUuid(r.exam_id),
+            student_id: toDbUuid(r.student_id),
+            total_questions: r.total_questions,
+            correct_count: r.correct_count,
+            wrong_count: r.wrong_count,
+            empty_count: r.empty_count,
+            final_score: r.final_score,
+            is_passed: Boolean(r.is_passed),
+            graded_at: r.graded_at || new Date().toISOString(),
+          })),
+          { onConflict: 'session_id' }
+        );
+        if (error) throw error;
+      }
+
       // Sinkronkan app_collections
       await pushBatchToServer(dataMap, false);
       await flushServerSync();
@@ -2070,9 +2188,19 @@ export function subscribeToRealtimeUpdates(onDataChanged: (table: string) => voi
   const watchedTables = [
     'schools',
     'profiles',
+    'user_roles',
+    'classes',
+    'students',
+    'proctors',
+    'subjects',
+    'question_banks',
+    'questions',
+    'question_options',
     'exams',
     'exam_tokens',
     'exam_sessions',
+    'student_answers',
+    'exam_results',
     'app_collections',
   ];
 

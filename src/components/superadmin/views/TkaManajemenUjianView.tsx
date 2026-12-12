@@ -98,9 +98,9 @@ export const TkaManajemenUjianView: React.FC<TkaManajemenUjianViewProps> = ({
   ) => {
     tenantStore.addAuditLog({
       school_id: null,
-      user_id: user?.id || '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: user?.email || 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action,
       entity_type: entityType,
       entity_id: entityId,

@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     phone VARCHAR(50),
     avatar_url TEXT,
     role VARCHAR(30) DEFAULT 'student' CHECK (role IN ('super_admin', 'school_admin', 'proctor', 'student')) NOT NULL,
-    password VARCHAR(255) DEFAULT 'password123',
+    password VARCHAR(255),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_id_fkey;
 ALTER TABLE public.profiles ALTER COLUMN phone TYPE VARCHAR(50);
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS role VARCHAR(30) DEFAULT 'student';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password VARCHAR(255) DEFAULT 'password123';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password VARCHAR(255);
+ALTER TABLE public.profiles ALTER COLUMN password DROP DEFAULT;
 
 -- 3. TABEL: user_roles (Hak Akses 4 Peran Utama)
 CREATE TABLE IF NOT EXISTS public.user_roles (
@@ -493,6 +494,7 @@ DECLARE
     realtime_tables TEXT[] := ARRAY[
         'schools',
         'profiles',
+        'user_roles',
         'classes',
         'students',
         'proctors',
@@ -524,25 +526,15 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- DATA AWAL PRODUKSI: 1 AKUN SUPER ADMIN PUSAT
--- Password awal: password123 (segera ubah melalui menu Pengaturan Akun)
+-- CATATAN AKUN SUPER ADMIN PUSAT (Dikelola Sepenuhnya di Supabase)
 -- ============================================================================
-INSERT INTO public.profiles (id, school_id, full_name, email, phone, role, password)
-VALUES (
-    '20000000-0000-4000-8000-000000000001',
-    NULL,
-    'Administrator Pusat SINTESA',
-    'admin@kemdikbud.edujian.id',
-    '',
-    'super_admin',
-    'password123'
-)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.user_roles (user_id, role, school_id)
-VALUES (
-    '20000000-0000-4000-8000-000000000001',
-    'super_admin',
-    NULL
-)
-ON CONFLICT (user_id, role) DO NOTHING;
+-- Akun Super Admin tidak disimpan di kode aplikasi. Buat akun Super Admin
+-- langsung di Supabase melalui salah satu cara berikut:
+-- 1. Supabase Authentication -> Users (Add User), lalu jalankan:
+--    INSERT INTO public.profiles (id, school_id, full_name, email, role)
+--    VALUES ('<AUTH_USER_UUID>', NULL, 'Super Admin SINTESA', '<EMAIL_ANDA>', 'super_admin')
+--    ON CONFLICT (id) DO UPDATE SET role = 'super_admin';
+--    INSERT INTO public.user_roles (user_id, role, school_id)
+--    VALUES ('<AUTH_USER_UUID>', 'super_admin', NULL)
+--    ON CONFLICT (user_id, role) DO NOTHING;
+-- ============================================================================

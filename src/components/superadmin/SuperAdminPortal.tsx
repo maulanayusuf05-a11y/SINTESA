@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { TutWuriLogo } from '../common/TutWuriLogo';
 import { TkaDashboardView } from './views/TkaDashboardView';
@@ -100,6 +100,19 @@ export const SuperAdminPortal: React.FC = () => {
   // Total alert notifications count (Verifikasi pending + Tiket bantuan open + Permohonan izin pending)
   const totalAlertCount = pendingCount + openTicketCount + pendingPermCount;
   const totalUserBadgeCount = pendingCount + pendingPermCount;
+
+  useEffect(() => {
+    const refreshFromStore = () => {
+      setPermissionRequests(tkaStore.getPermissionRequests());
+      setRefreshTick((n) => n + 1);
+    };
+    window.addEventListener('sintesa-realtime-sync', refreshFromStore);
+    window.addEventListener('storage', refreshFromStore);
+    return () => {
+      window.removeEventListener('sintesa-realtime-sync', refreshFromStore);
+      window.removeEventListener('storage', refreshFromStore);
+    };
+  }, []);
 
   const navigateTo = (menu: string, sub = '') => {
     // 1. Beranda
@@ -227,9 +240,9 @@ export const SuperAdminPortal: React.FC = () => {
     setPermissionRequests(tkaStore.getPermissionRequests());
     tenantStore.addAuditLog({
       school_id: perm.school_id,
-      user_id: user?.id || '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: user?.email || 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'APPROVE_PERMISSION',
       entity_type: 'SCHOOL_PERMISSION',
       entity_id: perm.id,
@@ -252,9 +265,9 @@ export const SuperAdminPortal: React.FC = () => {
     setPermissionRequests(tkaStore.getPermissionRequests());
     tenantStore.addAuditLog({
       school_id: rejectingPerm.school_id,
-      user_id: user?.id || '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: user?.email || 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'REJECT_PERMISSION',
       entity_type: 'SCHOOL_PERMISSION',
       entity_id: rejectingPerm.id,

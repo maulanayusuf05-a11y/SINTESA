@@ -1,5 +1,6 @@
 import { deleteSchoolCollectionsFromSupabase, pushKeyToServer } from './serverSync';
-import { tenantStore, generateUuid } from './supabase';
+import { tenantStore, generateUuid, toDbUuid } from './supabase';
+import { safeStorage } from './safeStorage';
 import { schoolAdminStore } from './schoolAdminStore';
 import { Question, QuestionBank, Exam, Subject } from '../types/database';
 import {
@@ -50,7 +51,7 @@ export const DOWNLOAD_FILES: DownloadableFile[] = [];
 class TkaStore {
   private get<T>(key: string, def: T): T {
     try {
-      const data = localStorage.getItem(`tka_${key}`);
+      const data = safeStorage.getItem(`tka_${key}`);
       return data ? JSON.parse(data) : def;
     } catch {
       return def;
@@ -60,7 +61,7 @@ class TkaStore {
   private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `tka_${key}`;
-      localStorage.setItem(fullKey, JSON.stringify(val));
+      safeStorage.setItem(fullKey, JSON.stringify(val));
       void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error(e);
@@ -910,9 +911,9 @@ class TkaStore {
 
     tenantStore.addAuditLog({
       school_id: null,
-      user_id: params.publishedByUserId || '20000000-0000-4000-8000-000000000001',
+      user_id: params.publishedByUserId || toDbUuid('system'),
       user_role: 'super_admin',
-      user_email: params.publishedByEmail || 'admin@kemdikbud.edujian.id',
+      user_email: params.publishedByEmail || 'system@sintesa',
       action: 'PUBLISH_CENTRAL_EXAM',
       entity_type: 'CENTRAL_EXAM',
       entity_id: centralExam.id,

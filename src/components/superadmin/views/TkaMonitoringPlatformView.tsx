@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { tenantStore } from '../../../lib/supabase';
 import { tkaStore } from '../../../lib/tkaStore';
+import { useAuth } from '../../../contexts/AuthContext';
 import { School, ExamSession } from '../../../types/database';
 import {
   Building2,
@@ -40,6 +41,7 @@ export const TkaMonitoringPlatformView: React.FC<TkaMonitoringPlatformViewProps>
     if (onNavigate) onNavigate(tab);
   };
 
+  const { user } = useAuth();
   const [schools, setSchools] = useState<School[]>(() => tenantStore.getSchools());
   const [sessions, setSessions] = useState<ExamSession[]>(() => tenantStore.getSessions());
   const [schoolSearch, setSchoolSearch] = useState('');
@@ -75,9 +77,9 @@ export const TkaMonitoringPlatformView: React.FC<TkaMonitoringPlatformViewProps>
     });
     tenantStore.addAuditLog({
       school_id: sess.school_id,
-      user_id: '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'RESET_LOGIN',
       entity_type: 'EXAM_SESSION',
       entity_id: sess.id,

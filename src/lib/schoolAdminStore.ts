@@ -1,5 +1,6 @@
-import { generateUuid } from './supabase';
+import { generateUuid, toDbUuid } from './supabase';
 import { pushKeyToServer } from './serverSync';
+import { safeStorage } from './safeStorage';
 
 export interface SchoolTeacher {
   id: string;
@@ -114,7 +115,7 @@ export interface SchoolOperationalSettings {
 class SchoolAdminStore {
   private get<T>(key: string, def: T): T {
     try {
-      const raw = localStorage.getItem(`edujian_sa_${key}`);
+      const raw = safeStorage.getItem(`edujian_sa_${key}`);
       return raw ? JSON.parse(raw) : def;
     } catch {
       return def;
@@ -124,7 +125,7 @@ class SchoolAdminStore {
   private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `edujian_sa_${key}`;
-      localStorage.setItem(fullKey, JSON.stringify(val));
+      safeStorage.setItem(fullKey, JSON.stringify(val));
       void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error('Failed saving schoolAdminStore:', e);
@@ -199,7 +200,7 @@ class SchoolAdminStore {
 
     const defaults: SchoolExamSessionSlot[] = [
       {
-        id: generateUuid(),
+        id: toDbUuid(`${schoolId}:default-slot-1`),
         school_id: schoolId,
         name: 'Sesi 1 (Pagi)',
         start_time: '07:30',
@@ -209,7 +210,7 @@ class SchoolAdminStore {
         created_at: new Date().toISOString(),
       },
       {
-        id: generateUuid(),
+        id: toDbUuid(`${schoolId}:default-slot-2`),
         school_id: schoolId,
         name: 'Sesi 2 (Siang)',
         start_time: '10:00',
@@ -256,7 +257,7 @@ class SchoolAdminStore {
 
     const defaults: SchoolExamRoom[] = [
       {
-        id: generateUuid(),
+        id: toDbUuid(`${schoolId}:default-room-1`),
         school_id: schoolId,
         name: 'Ruang Lab Komputer 1',
         code: 'R-01',

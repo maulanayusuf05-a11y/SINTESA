@@ -13,8 +13,10 @@ import {
   subscribeToRealtimeUpdates,
   generateUuid,
   fromDbUuid,
+  toDbUuid,
 } from '../lib/supabase';
 import { flushServerSync } from '../lib/serverSync';
+import { safeStorage } from '../lib/safeStorage';
 
 export interface RegisterSchoolData {
   school_name: string;
@@ -72,15 +74,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await tenantStore.syncFromSupabase();
     const schools = tenantStore.getSchools();
     setAllSchools(schools);
-    setUser((prevUser) => {
-      if (prevUser?.school_id) {
-        const current = schools.find((s) => s.id === prevUser.school_id) || null;
-        setCurrentSchool(current);
+    if (res.ok) {
+      const profiles = tenantStore.getProfiles();
+      setUser((prevUser) => {
+        if (!prevUser) return prevUser;
+        const freshProfile = profiles.find(
+          (p) =>
+            p.id === prevUser.id ||
+            (p.email || '').trim().toLowerCase() === (prevUser.email || '').trim().toLowerCase()
+        );
+        if (!freshProfile) return prevUser;
+        const updatedUser = { ...prevUser, ...freshProfile, role: freshProfile.role };
+        safeStorage.setItem('edujian_active_session', JSON.stringify(updatedUser));
+        return updatedUser;
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sintesa-realtime-sync'));
       }
-      return prevUser;
-    });
-    if (res.ok && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('sintesa-realtime-sync'));
     }
     return res;
   }, []);
@@ -88,11 +98,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const initAuth = async () => {
       setIsLoading(true);
-      await tenantStore.syncFromSupabase();
+      const syncRes = await tenantStore.syncFromSupabase();
       const schools = tenantStore.getSchools();
       setAllSchools(schools);
 
-      const savedUserStr = localStorage.getItem('edujian_active_session');
+      const savedUserStr = safeStorage.getItem('edujian_active_session');
       if (savedUserStr) {
         try {
           const parsedUser = JSON.parse(savedUserStr);
@@ -103,19 +113,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 p.id === parsedUser.id ||
                 (p.email || '').trim().toLowerCase() === (parsedUser.email || '').trim().toLowerCase()
             );
+
+          // Pastikan akun super_admin benar-benar terdaftar di Supabase (bukan cache lama)
+          if (parsedUser.role === 'super_admin' && isSupabaseReady() && syncRes.ok) {
+            let validInSupabase = Boolean(freshProfile && freshProfile.role === 'super_admin');
+            if (!validInSupabase) {
+              const sb = getSupabaseClient();
+              if (sb) {
+                const { data: sessionData } = await sb.auth.getSession().catch(() => ({ data: { session: null } }));
+                const authUser = sessionData?.session?.user;
+                if (
+                  authUser &&
+                  (authUser.id === parsedUser.id ||
+                    (authUser.email || '').toLowerCase() === (parsedUser.email || '').toLowerCase())
+                ) {
+                  validInSupabase = true;
+                }
+              }
+            }
+            if (!validInSupabase) {
+              safeStorage.removeItem('edujian_active_session');
+              setUser(null);
+              setCurrentSchool(null);
+              setIsLoading(false);
+              return;
+            }
+          }
+
           const resolvedUser = freshProfile
             ? { ...parsedUser, ...freshProfile, role: freshProfile.role }
             : parsedUser;
           setUser(resolvedUser);
           if (freshProfile) {
-            localStorage.setItem('edujian_active_session', JSON.stringify(resolvedUser));
+            safeStorage.setItem('edujian_active_session', JSON.stringify(resolvedUser));
           }
           if (resolvedUser.school_id) {
             const sch = schools.find((s) => s.id === resolvedUser.school_id) || null;
             setCurrentSchool(sch);
           }
         } catch {
-          localStorage.removeItem('edujian_active_session');
+          safeStorage.removeItem('edujian_active_session');
         }
       } else {
         setUser(null);
@@ -137,9 +174,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void syncAllFromSupabase();
     };
     window.addEventListener('focus', handleFocusOrVisible);
+    window.addEventListener('online', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
     return () => {
       window.removeEventListener('focus', handleFocusOrVisible);
+      window.removeEventListener('online', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
   }, [syncAllFromSupabase]);
@@ -178,6 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Coba via Supabase Auth jika online & terkonfigurasi serta input berbentuk email
     const sbLogin = getSupabaseClient();
+    const inputClean = email.trim().toLowerCase();
     if (isSupabaseReady() && sbLogin && email.includes('@')) {
       try {
         const { data: authData, error: authError } = await sbLogin.auth.signInWithPassword({
@@ -185,33 +225,102 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           password,
         });
         if (!authError && authData.user) {
-          const { data: profileData } = await sbLogin
+          const authUid = authData.user.id;
+          const authEmail = (authData.user.email || email).trim();
+
+          let { data: profileData } = await sbLogin
             .from('profiles')
             .select('*')
-            .eq('id', authData.user.id)
+            .eq('id', authUid)
             .maybeSingle();
 
-          const { data: roleData } = await sbLogin
+          if (!profileData && authEmail) {
+            const byEmail = await sbLogin
+              .from('profiles')
+              .select('*')
+              .ilike('email', authEmail)
+              .maybeSingle();
+            profileData = byEmail.data;
+          }
+
+          const { data: roleRows } = await sbLogin
             .from('user_roles')
-            .select('role')
-            .eq('user_id', authData.user.id)
-            .maybeSingle();
+            .select('role, school_id')
+            .in(
+              'user_id',
+              profileData?.id && profileData.id !== authUid ? [authUid, profileData.id] : [authUid]
+            );
 
-          if (profileData) {
-            const resolvedRole = (roleData?.role || profileData.role || 'school_admin') as UserRole;
-            const loggedIn: Profile & { role: UserRole } = {
-              id: fromDbUuid(profileData.id),
-              school_id: profileData.school_id ? fromDbUuid(profileData.school_id) : null,
-              full_name: profileData.full_name,
-              email: profileData.email,
-              phone: profileData.phone || '',
-              avatar_url: profileData.avatar_url || undefined,
-              created_at: profileData.created_at,
-              updated_at: profileData.updated_at,
-              role: resolvedRole,
-            };
+          const rolesList = Array.isArray(roleRows) ? roleRows.map((r: any) => r.role as UserRole) : [];
+          const metaRole = (authData.user.app_metadata?.role ||
+            authData.user.user_metadata?.role) as UserRole | undefined;
+          const resolvedRole: UserRole | undefined = rolesList.includes('super_admin')
+            ? 'super_admin'
+            : rolesList[0] ||
+              (profileData?.role as UserRole | undefined) ||
+              (metaRole && ['super_admin', 'school_admin', 'proctor', 'student'].includes(metaRole)
+                ? metaRole
+                : undefined);
+
+          if (profileData || resolvedRole) {
+            const finalRole: UserRole = resolvedRole || 'school_admin';
+            const nowIso = new Date().toISOString();
+            const loggedIn: Profile & { role: UserRole } = profileData
+              ? {
+                  id: fromDbUuid(profileData.id),
+                  school_id: profileData.school_id ? fromDbUuid(profileData.school_id) : null,
+                  full_name: profileData.full_name,
+                  email: profileData.email,
+                  phone: profileData.phone || '',
+                  avatar_url: profileData.avatar_url || undefined,
+                  created_at: profileData.created_at,
+                  updated_at: profileData.updated_at,
+                  role: finalRole,
+                }
+              : {
+                  id: fromDbUuid(authUid),
+                  school_id:
+                    (authData.user.app_metadata?.school_id ||
+                      authData.user.user_metadata?.school_id ||
+                      null) as string | null,
+                  full_name:
+                    (authData.user.user_metadata?.full_name as string) ||
+                    authEmail.split('@')[0] ||
+                    'Pengguna SINTESA',
+                  email: authEmail,
+                  phone: (authData.user.phone as string) || '',
+                  created_at: authData.user.created_at || nowIso,
+                  updated_at: nowIso,
+                  role: finalRole,
+                };
+
+            if (!profileData) {
+              tenantStore.saveProfile(loggedIn);
+            }
+
+            if (loggedIn.school_id) {
+              const school = tenantStore.getSchools().find((s) => s.id === loggedIn.school_id);
+              if (school && school.status === 'suspended') {
+                setIsLoading(false);
+                return {
+                  success: false,
+                  error: 'Akun sekolah sedang dinonaktifkan oleh Administrator Pusat.',
+                };
+              }
+            }
+
             setUser(loggedIn);
-            localStorage.setItem('edujian_active_session', JSON.stringify(loggedIn));
+            safeStorage.setItem('edujian_active_session', JSON.stringify(loggedIn));
+            tenantStore.addAuditLog({
+              school_id: loggedIn.school_id,
+              user_id: loggedIn.id,
+              user_role: loggedIn.role,
+              user_email: loggedIn.email,
+              action: 'LOGIN',
+              entity_type: 'AUTH',
+              entity_id: loggedIn.id,
+              details: { role: loggedIn.role, via: 'supabase_auth' },
+            });
             setIsLoading(false);
             return { success: true };
           }
@@ -221,13 +330,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // 2. Autentikasi via Store Multi-Tenant (tersinkron dari Server & Supabase + cache lokal)
-    const profiles = tenantStore.getProfiles();
-    const inputClean = email.trim().toLowerCase();
+    // 2. Autentikasi via Tabel profiles & user_roles Supabase (tersinkron ke cache lokal)
+    let profiles = tenantStore.getProfiles();
     const passwordTrimmed = password.trim();
     const matchesPassword = (stored?: string) =>
       Boolean(stored) &&
       (stored === password || (passwordTrimmed.length > 0 && stored!.trim() === passwordTrimmed));
+
+    // Query langsung ke Supabase jika belum ada di cache lokal (untuk database besar / email langsung)
+    if (
+      isSupabaseReady() &&
+      sbLogin &&
+      !profiles.some((p) => (p.email || '').trim().toLowerCase() === inputClean)
+    ) {
+      try {
+        const { data: directProfile } = await sbLogin
+          .from('profiles')
+          .select('*')
+          .ilike('email', inputClean)
+          .maybeSingle();
+        if (directProfile) {
+          const { data: roleRows } = await sbLogin
+            .from('user_roles')
+            .select('role')
+            .eq('user_id', directProfile.id);
+          const roles = Array.isArray(roleRows) ? roleRows.map((r: any) => r.role as UserRole) : [];
+          const resolvedRole: UserRole = roles.includes('super_admin')
+            ? 'super_admin'
+            : roles[0] || (directProfile.role as UserRole) || 'student';
+          profiles = [
+            ...profiles,
+            {
+              id: fromDbUuid(directProfile.id),
+              school_id: directProfile.school_id ? fromDbUuid(directProfile.school_id) : null,
+              full_name: directProfile.full_name,
+              email: directProfile.email,
+              phone: directProfile.phone || '',
+              avatar_url: directProfile.avatar_url || undefined,
+              role: resolvedRole,
+              password:
+                typeof directProfile.password === 'string' && directProfile.password.length > 0
+                  ? directProfile.password
+                  : undefined,
+              created_at: directProfile.created_at,
+              updated_at: directProfile.updated_at,
+            },
+          ];
+        }
+      } catch {
+        // Ignore targeted lookup error
+      }
+    }
 
     let found = profiles.find((p) => {
       const pEmail = (p.email || '').trim().toLowerCase();
@@ -341,7 +494,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     setUser(found);
-    localStorage.setItem('edujian_active_session', JSON.stringify(found));
+    safeStorage.setItem('edujian_active_session', JSON.stringify(found));
 
     tenantStore.addAuditLog({
       school_id: found.school_id,
@@ -397,7 +550,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setUser(studentUser);
     setCurrentSchool(school);
-    localStorage.setItem('edujian_active_session', JSON.stringify(studentUser));
+    safeStorage.setItem('edujian_active_session', JSON.stringify(studentUser));
 
     tenantStore.addAuditLog({
       school_id: school.id,
@@ -555,7 +708,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAllSchools(updatedSchools);
     setUser(newAdminProfile);
     setCurrentSchool(newSchool);
-    localStorage.setItem('edujian_active_session', JSON.stringify(newAdminProfile));
+    safeStorage.setItem('edujian_active_session', JSON.stringify(newAdminProfile));
 
     await flushServerSync();
     setIsLoading(false);
@@ -581,13 +734,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setUser(null);
     setCurrentSchool(null);
-    localStorage.removeItem('edujian_active_session');
+    safeStorage.removeItem('edujian_active_session');
   };
 
   // Perbarui data sesi pengguna aktif (misalnya dari menu Pengaturan Akun)
   const updateCurrentUser = (updated: Profile & { role: UserRole }) => {
     setUser(updated);
-    localStorage.setItem('edujian_active_session', JSON.stringify(updated));
+    safeStorage.setItem('edujian_active_session', JSON.stringify(updated));
   };
 
   // Reset Password

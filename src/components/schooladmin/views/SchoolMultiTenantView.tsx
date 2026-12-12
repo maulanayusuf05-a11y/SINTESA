@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { tenantStore } from '../../../lib/supabase';
+import { useAuth } from '../../../contexts/AuthContext';
 import {
   Building2,
   ShieldCheck,
@@ -18,6 +19,7 @@ export const SchoolMultiTenantView: React.FC<SchoolMultiTenantViewProps> = ({
   schoolId,
   subTab = 'schools',
 }) => {
+  const { user } = useAuth();
   const [activeSubTab, setActiveSubTab] = useState<string>(subTab);
   const school = tenantStore.getSchoolById(schoolId);
   const [students, setStudents] = useState(() => tenantStore.getStudents(schoolId));
@@ -32,9 +34,9 @@ export const SchoolMultiTenantView: React.FC<SchoolMultiTenantViewProps> = ({
     const res = await tenantStore.syncFromSupabase();
     tenantStore.addAuditLog({
       school_id: schoolId,
-      user_id: schoolId || '20000000-0000-4000-8000-000000000001',
-      user_role: 'school_admin',
-      user_email: school?.email || '',
+      user_id: user?.id || schoolId || '00000000-0000-4000-8000-000000000000',
+      user_role: user?.role || 'school_admin',
+      user_email: user?.email || school?.email || 'school_admin@sintesa',
       action: 'TWO_WAY_SYNC_WITH_CENTER',
       entity_type: 'MULTI_TENANT',
       entity_id: schoolId,

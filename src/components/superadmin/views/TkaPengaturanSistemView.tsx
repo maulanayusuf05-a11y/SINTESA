@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { tkaStore } from '../../../lib/tkaStore';
 import { tenantStore } from '../../../lib/supabase';
 import { SUPABASE_SQL_SCHEMA } from '../../../lib/sqlSchema';
+import { safeStorage } from '../../../lib/safeStorage';
 import { useAuth } from '../../../contexts/AuthContext';
 import { SystemSettingsConfig } from '../../../types/tka';
 import { TkaAiPolicyView } from './TkaAiPolicyView';
@@ -53,7 +54,7 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
     if (onNavigate) onNavigate(tab);
   };
 
-  const { syncAllFromSupabase } = useAuth();
+  const { user, syncAllFromSupabase } = useAuth();
   const [settings, setSettings] = useState<SystemSettingsConfig>(() =>
     tkaStore.getSystemSettings()
   );
@@ -131,9 +132,9 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
     setSettings(saved);
     tenantStore.addAuditLog({
       school_id: null,
-      user_id: '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'UPDATE_SYSTEM_SETTINGS',
       entity_type: 'SYSTEM_SETTINGS',
       details: { section: label },
@@ -144,13 +145,12 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
   // Backup JSON snapshot of local platform data
   const handleDownloadBackup = () => {
     const payload: Record<string, unknown> = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && (key.startsWith('edujian_') || key.startsWith('tka_'))) {
+    for (const key of safeStorage.keys()) {
+      if (key.startsWith('edujian_') || key.startsWith('tka_')) {
         try {
-          payload[key] = JSON.parse(localStorage.getItem(key) || 'null');
+          payload[key] = JSON.parse(safeStorage.getItem(key) || 'null');
         } catch {
-          payload[key] = localStorage.getItem(key);
+          payload[key] = safeStorage.getItem(key);
         }
       }
     }
@@ -204,7 +204,7 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
           k !== 'edujian_active_session' &&
           k !== 'edujian_supabase_custom_config'
         ) {
-          localStorage.setItem(k, JSON.stringify(v));
+          safeStorage.setItem(k, JSON.stringify(v));
           syncEntries[k] = v;
           restoredKeys++;
         }
@@ -231,7 +231,7 @@ export const TkaPengaturanSistemView: React.FC<TkaPengaturanSistemViewProps> = (
     { label: 'Butir Soal Sekolah', count: tenantStore.getQuestions().length },
     { label: 'Paket Ujian', count: tenantStore.getExams().length },
     { label: 'Sesi Pengerjaan', count: tenantStore.getSessions().length },
-    { label: 'Log Audit', count: tenantStore.getAuditLogs().length },
+    { label: 'Hasil Ujian', count: tenantStore.getExamResults().length },
   ];
 
   return (

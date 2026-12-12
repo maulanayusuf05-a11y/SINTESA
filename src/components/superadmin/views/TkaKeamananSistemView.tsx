@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { tkaStore } from '../../../lib/tkaStore';
 import { tenantStore, generateUuid } from '../../../lib/supabase';
+import { useAuth } from '../../../contexts/AuthContext';
 import { SecurityPolicyConfig, SecurityIncidentItem } from '../../../types/tka';
 import { TkaMultiTenantView } from './TkaMultiTenantView';
 import {
@@ -41,6 +42,7 @@ export const TkaKeamananSistemView: React.FC<TkaKeamananSistemViewProps> = ({
     if (onNavigate) onNavigate(tab);
   };
 
+  const { user } = useAuth();
   const [policy, setPolicy] = useState<SecurityPolicyConfig>(() => tkaStore.getSecurityPolicy());
   const [incidents, setIncidents] = useState<SecurityIncidentItem[]>(() =>
     tkaStore.getSecurityIncidents()
@@ -68,9 +70,9 @@ export const TkaKeamananSistemView: React.FC<TkaKeamananSistemViewProps> = ({
     setPolicy(saved);
     tenantStore.addAuditLog({
       school_id: null,
-      user_id: '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'UPDATE_SECURITY_POLICY',
       entity_type: 'SECURITY_POLICY',
       details: {
@@ -99,9 +101,9 @@ export const TkaKeamananSistemView: React.FC<TkaKeamananSistemViewProps> = ({
     setIncidents(tkaStore.saveSecurityIncident(created));
     tenantStore.addAuditLog({
       school_id: sch?.id || null,
-      user_id: '20000000-0000-4000-8000-000000000001',
+      user_id: user?.id || '00000000-0000-4000-8000-000000000000',
       user_role: 'super_admin',
-      user_email: 'admin@kemdikbud.edujian.id',
+      user_email: user?.email || 'system@sintesa',
       action: 'CREATE_SECURITY_INCIDENT',
       entity_type: 'SECURITY_INCIDENT',
       entity_id: created.id,

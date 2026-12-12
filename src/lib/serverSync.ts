@@ -11,6 +11,7 @@ import {
   isSupabaseReady,
   toDbUuid,
 } from './supabaseClient';
+import { safeStorage } from './safeStorage';
 
 const SYNC_KEY_REGEX = /^(edujian|tka)_[a-zA-Z0-9_]+$/;
 
@@ -386,7 +387,8 @@ export async function pushBatchToServer(
 }
 
 export function hydrateAppCollectionsFromRows(
-  rows: Array<{ collection_key: string; data: unknown }>
+  rows: Array<{ collection_key: string; data: unknown }>,
+  authoritativeFullSync = false
 ): void {
   if (typeof window === 'undefined' || !Array.isArray(rows)) return;
 
@@ -398,6 +400,19 @@ export function hydrateAppCollectionsFromRows(
     const list = grouped.get(baseKey) || [];
     list.push(row.data);
     grouped.set(baseKey, list);
+  }
+
+  if (authoritativeFullSync) {
+    SCHOOL_PARTITIONED_ARRAY_KEYS.forEach((baseKey) => {
+      if (!grouped.has(baseKey)) {
+        safeStorage.setItem(baseKey, '[]');
+      }
+    });
+    SCHOOL_PARTITIONED_MAP_KEYS.forEach((baseKey) => {
+      if (!grouped.has(baseKey)) {
+        safeStorage.setItem(baseKey, '{}');
+      }
+    });
   }
 
   grouped.forEach((chunks, baseKey) => {
@@ -416,7 +431,7 @@ export function hydrateAppCollectionsFromRows(
             merged.push(item);
           }
         }
-        localStorage.setItem(baseKey, JSON.stringify(merged));
+        safeStorage.setItem(baseKey, JSON.stringify(merged));
       } else if (SCHOOL_PARTITIONED_MAP_KEYS.has(baseKey)) {
         const mergedMap: Record<string, unknown> = {};
         for (const chunk of chunks) {
@@ -424,11 +439,11 @@ export function hydrateAppCollectionsFromRows(
             Object.assign(mergedMap, chunk);
           }
         }
-        localStorage.setItem(baseKey, JSON.stringify(mergedMap));
+        safeStorage.setItem(baseKey, JSON.stringify(mergedMap));
       } else {
         const latest = chunks[chunks.length - 1];
         if (latest !== undefined) {
-          localStorage.setItem(baseKey, JSON.stringify(latest));
+          safeStorage.setItem(baseKey, JSON.stringify(latest));
         }
       }
     } catch (err) {
@@ -445,18 +460,26 @@ export async function syncAppCollectionsFromSupabase(): Promise<{ ok: boolean; e
 
   await flushServerSync();
 
-  const { data, error } = await client
-    .from('app_collections')
-    .select('collection_key, data')
-    .order('updated_at', { ascending: true });
+  const pageSize = 1000;
+  const allRows: Array<{ collection_key: string; data: unknown }> = [];
+  for (let page = 0; page < 20; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await client
+      .from('app_collections')
+      .select('collection_key, data')
+      .order('updated_at', { ascending: true })
+      .range(from, to);
 
-  if (error) {
-    return { ok: false, error: error.message };
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!Array.isArray(data) || data.length === 0) break;
+    allRows.push(...(data as Array<{ collection_key: string; data: unknown }>));
+    if (data.length < pageSize) break;
   }
 
-  if (Array.isArray(data)) {
-    hydrateAppCollectionsFromRows(data);
-  }
+  hydrateAppCollectionsFromRows(allRows, true);
   return { ok: true };
 }
 
@@ -464,9 +487,9 @@ function hydrateLegacyCollections(collections: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(collections)) {
     if (!isSyncableLocalKey(key) || value === undefined) continue;
     try {
-      localStorage.setItem(key, JSON.stringify(value));
+      safeStorage.setItem(key, JSON.stringify(value));
     } catch (err) {
-      console.warn(`[LegacySync] Gagal menulis localStorage "${key}":`, err);
+      console.warn(`[LegacySync] Gagal menulis cache "${key}":`, err);
     }
   }
 }

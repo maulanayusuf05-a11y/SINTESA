@@ -245,6 +245,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       updated_at: now,
     };
     tenantStore.saveProfile(adminProfile);
+    void tenantStore.flushSupabaseWrites();
 
     // Refresh state
     setSchools(tenantStore.getSchools());
@@ -436,6 +437,12 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       return;
     }
 
+    const trimmedPassword = newUserPassword.trim();
+    if (newUserRole === 'super_admin' && trimmedPassword.length < 6) {
+      showToast('Password Super Admin wajib diisi minimal 6 karakter!');
+      return;
+    }
+
     const now = new Date().toISOString();
     const newUserId = generateUuid();
     const targetSchoolId = newUserRole === 'super_admin' ? null : newUserSchoolId;
@@ -446,7 +453,8 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       email: newUserEmail.trim(),
       phone: newUserPhone.trim(),
       role: newUserRole,
-      password: newUserPassword.trim() || 'password123',
+      password:
+        newUserRole === 'super_admin' ? trimmedPassword : trimmedPassword || 'password123',
       created_at: now,
       updated_at: now,
     };
@@ -487,6 +495,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       setStudents(tenantStore.getStudents());
     }
 
+    void tenantStore.flushSupabaseWrites();
     setProfiles(tenantStore.getProfiles());
     onDataChanged?.();
     setShowAddUserModal(false);
@@ -494,7 +503,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     setNewUserEmail('');
     setNewUserPhone('');
     setNewUserNipNisn('');
-    setNewUserPassword('password123');
+    setNewUserPassword(newUserRole === 'super_admin' ? '' : 'password123');
     showToast(`Akun pengguna ${newProfile.full_name} berhasil ditambahkan.`);
   };
 
@@ -515,6 +524,12 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       : undefined;
 
     const profileId = existingProfile?.id || generateUuid();
+    const trimmedPassword = editAccPassword.trim();
+    const resolvedPassword =
+      editingAccount.role === 'super_admin'
+        ? trimmedPassword || existingProfile?.password || undefined
+        : trimmedPassword || 'password123';
+
     const updatedProfile: Profile & { role: UserRole; password?: string } = {
       id: profileId,
       school_id: editingAccount.schoolId,
@@ -522,7 +537,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       email: editAccUsername.trim(),
       phone: existingProfile?.phone || editingAccount.phone || '',
       role: editingAccount.role,
-      password: editAccPassword.trim() || 'password123',
+      password: resolvedPassword,
       created_at: existingProfile?.created_at || now,
       updated_at: now,
     };
@@ -541,12 +556,18 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       }
     }
 
+    void tenantStore.flushSupabaseWrites();
     setProfiles(tenantStore.getProfiles());
     setEditingAccount(null);
     showToast(`Akun "${updatedProfile.full_name}" berhasil diperbarui.`);
   };
 
   const handleResetPasswordAccount = (acc: SchoolAccountRow) => {
+    if (acc.role === 'super_admin') {
+      showToast('Password Super Admin dikelola melalui Supabase dan tidak dapat direset ke password bawaan.');
+      return;
+    }
+
     const now = new Date().toISOString();
     const existingProfile = acc.profileId
       ? profiles.find((p) => p.id === acc.profileId)
@@ -573,6 +594,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
       }
     }
 
+    void tenantStore.flushSupabaseWrites();
     setProfiles(tenantStore.getProfiles());
     showToast(`Password untuk "${acc.fullName}" direset ke: password123`);
   };
@@ -588,6 +610,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
     if (accountToDelete.studentId) {
       tenantStore.deleteStudent(accountToDelete.studentId);
     }
+    void tenantStore.flushSupabaseWrites();
     setProfiles(tenantStore.getProfiles());
     setProctors(tenantStore.getProctors());
     setStudents(tenantStore.getStudents());
@@ -1604,6 +1627,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                     type="button"
                     onClick={() => {
                       setNewUserRole('super_admin');
+                      setNewUserPassword('');
                       setShowAddUserModal(true);
                     }}
                     className="px-3 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition self-start sm:self-auto"
@@ -1637,7 +1661,7 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                             fullName: p.full_name,
                             subtitle: 'Super Admin Pusat',
                             username: p.email,
-                            password: p.password || 'password123',
+                            password: p.password || '',
                             phone: p.phone,
                           };
                           const isVisible = !!visiblePasswords[row.rowKey];
@@ -1650,19 +1674,25 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                               </td>
                               <td className="py-3 px-3 font-mono font-semibold text-slate-800">{row.username}</td>
                               <td className="py-3 px-3 font-mono">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="px-2 py-0.5 bg-slate-100 rounded border border-slate-200 text-slate-800">
-                                    {isVisible ? row.password : '••••••••'}
+                                {row.password ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 bg-slate-100 rounded border border-slate-200 text-slate-800">
+                                      {isVisible ? row.password : '••••••••'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTogglePasswordVisibility(row.rowKey)}
+                                      className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100"
+                                      title={isVisible ? 'Sembunyikan Password' : 'Lihat Password'}
+                                    >
+                                      {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded text-[10px] font-sans font-semibold">
+                                    Dikelola Supabase Auth
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTogglePasswordVisibility(row.rowKey)}
-                                    className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100"
-                                    title={isVisible ? 'Sembunyikan Password' : 'Lihat Password'}
-                                  >
-                                    {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
+                                )}
                               </td>
                               <td className="py-3 px-3 text-center">
                                 <div className="flex items-center justify-center gap-1">
@@ -1672,13 +1702,6 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                                     className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold"
                                   >
                                     Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResetPasswordAccount(row)}
-                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold"
-                                  >
-                                    Reset
                                   </button>
                                 </div>
                               </td>
@@ -2041,7 +2064,15 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                 <label className="block font-semibold mb-1">Peran Akun (Role)</label>
                 <select
                   value={newUserRole}
-                  onChange={(e) => setNewUserRole(e.target.value as any)}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as any;
+                    setNewUserRole(nextRole);
+                    if (nextRole === 'super_admin' && newUserPassword === 'password123') {
+                      setNewUserPassword('');
+                    } else if (nextRole !== 'super_admin' && !newUserPassword) {
+                      setNewUserPassword('password123');
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
                 >
                   <option value="school_admin">Admin Sekolah (Pengelola Satuan Pendidikan)</option>
@@ -2119,6 +2150,12 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                   <label className="block font-semibold mb-1">Password Awal</label>
                   <input
                     type="text"
+                    required={newUserRole === 'super_admin'}
+                    placeholder={
+                      newUserRole === 'super_admin'
+                        ? 'Minimal 6 karakter (wajib)'
+                        : 'Default: password123'
+                    }
                     value={newUserPassword}
                     onChange={(e) => setNewUserPassword(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-500"
@@ -2286,7 +2323,12 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({
                 <label className="block font-semibold mb-1">Password</label>
                 <input
                   type="text"
-                  required
+                  required={editingAccount.role !== 'super_admin'}
+                  placeholder={
+                    editingAccount.role === 'super_admin'
+                      ? 'Kosongkan jika dikelola Supabase Auth'
+                      : ''
+                  }
                   value={editAccPassword}
                   onChange={(e) => setEditAccPassword(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-500"

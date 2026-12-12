@@ -136,6 +136,19 @@ export const ProctorPortal: React.FC = () => {
     setMetaVersion((v) => v + 1);
   }, [activeMenu, schoolId]);
 
+  useEffect(() => {
+    const onSyncEvent = () => {
+      setMetaVersion((v) => v + 1);
+      setLastSyncTime(new Date().toLocaleTimeString('id-ID') + ' WIB');
+    };
+    window.addEventListener('sintesa-realtime-sync', onSyncEvent);
+    window.addEventListener('storage', onSyncEvent);
+    return () => {
+      window.removeEventListener('sintesa-realtime-sync', onSyncEvent);
+      window.removeEventListener('storage', onSyncEvent);
+    };
+  }, []);
+
   void metaVersion;
   const pendingResetCount = proctorStore
     .getResetRequests(schoolId)

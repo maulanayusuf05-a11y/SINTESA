@@ -17,7 +17,7 @@ interface TkaPengaturanAkunViewProps {
 export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ compact = false }) => {
   const { user, updateCurrentUser } = useAuth();
   const [fullName, setFullName] = useState(user?.full_name || 'Administrator Pusat');
-  const [email] = useState(user?.email || 'admin@kemdikbud.edujian.id');
+  const [email] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -28,7 +28,7 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
-  const handleUpdateProfile = (e: React.FormEvent) => {
+  const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
 
@@ -67,6 +67,7 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
       details: { full_name: fullName.trim() },
     });
 
+    await tenantStore.flushSupabaseWrites();
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 3000);
   };
@@ -99,8 +100,20 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
     setIsUpdatingPassword(true);
 
     const sb = getSupabaseClient();
+    let updatedViaSupabaseAuth = false;
     if (isSupabaseReady() && sb) {
       try {
+        if (!storedProfile?.password && user.email) {
+          const { error: verifyErr } = await sb.auth.signInWithPassword({
+            email: user.email,
+            password: oldPassword,
+          });
+          if (verifyErr) {
+            setIsUpdatingPassword(false);
+            setPasswordError('Kata sandi saat ini tidak sesuai dengan akun Supabase Auth.');
+            return;
+          }
+        }
         const { data: sessionData } = await sb.auth.getSession();
         if (sessionData?.session) {
           const { error } = await sb.auth.updateUser({ password: newPassword });
@@ -109,10 +122,17 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
             setPasswordError(`Gagal memperbarui kata sandi di Supabase Auth: ${error.message}`);
             return;
           }
+          updatedViaSupabaseAuth = true;
         }
       } catch (err) {
         console.warn('Supabase Auth updateUser skipped:', err);
       }
+    }
+
+    if (!storedProfile?.password && !updatedViaSupabaseAuth) {
+      setIsUpdatingPassword(false);
+      setPasswordError('Sesi Supabase Auth tidak aktif. Silakan masuk ulang sebelum mengganti kata sandi.');
+      return;
     }
 
     const now = new Date().toISOString();
@@ -120,7 +140,7 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
       ...(storedProfile || user),
       full_name: fullName.trim() || user.full_name,
       phone: phone.trim(),
-      password: newPassword,
+      password: storedProfile?.password ? newPassword : undefined,
       updated_at: now,
     };
 
@@ -135,6 +155,7 @@ export const TkaPengaturanAkunView: React.FC<TkaPengaturanAkunViewProps> = ({ co
       entity_id: user.id,
     });
 
+    await tenantStore.flushSupabaseWrites();
     setIsUpdatingPassword(false);
     setPasswordSuccess(true);
     setOldPassword('');

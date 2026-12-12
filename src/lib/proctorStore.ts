@@ -1,5 +1,6 @@
 import { generateUuid } from './supabase';
 import { pushKeyToServer } from './serverSync';
+import { safeStorage } from './safeStorage';
 
 export interface ResetLoginRequest {
   id: string;
@@ -54,7 +55,7 @@ export interface BeritaAcaraRecord {
 class ProctorStore {
   private get<T>(key: string, def: T): T {
     try {
-      const raw = localStorage.getItem(`edujian_proctor_${key}`);
+      const raw = safeStorage.getItem(`edujian_proctor_${key}`);
       return raw ? JSON.parse(raw) : def;
     } catch {
       return def;
@@ -64,7 +65,7 @@ class ProctorStore {
   private set<T>(key: string, val: T, schoolId?: string): void {
     try {
       const fullKey = `edujian_proctor_${key}`;
-      localStorage.setItem(fullKey, JSON.stringify(val));
+      safeStorage.setItem(fullKey, JSON.stringify(val));
       void pushKeyToServer(fullKey, val, schoolId ? { schoolId } : undefined);
     } catch (e) {
       console.error('Failed saving proctorStore:', e);

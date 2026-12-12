@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { safeStorage } from './safeStorage';
 
 // ============================================================================
 // KONFIGURASI KREDENSIAL SUPABASE (ENV VITE_* / CLOUDFLARE / RUNTIME /api/config)
@@ -8,7 +9,7 @@ export const getSupabaseConfig = () => {
   const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
   if (typeof window !== 'undefined') {
-    const customConfig = localStorage.getItem('edujian_supabase_custom_config');
+    const customConfig = safeStorage.getItem('edujian_supabase_custom_config');
     if (customConfig) {
       try {
         const parsed = JSON.parse(customConfig);
@@ -31,9 +32,9 @@ export const getSupabaseConfig = () => {
 export const saveCustomSupabaseConfig = (url: string, anonKey: string) => {
   if (typeof window === 'undefined') return;
   if (!url || !anonKey) {
-    localStorage.removeItem('edujian_supabase_custom_config');
+    safeStorage.removeItem('edujian_supabase_custom_config');
   } else {
-    localStorage.setItem(
+    safeStorage.setItem(
       'edujian_supabase_custom_config',
       JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() })
     );
@@ -51,6 +52,7 @@ function initClient(url: string, anonKey: string): SupabaseClient | null {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
+        storage: safeStorage,
       },
       realtime: {
         params: {
@@ -98,6 +100,7 @@ export async function ensureSupabaseConfigured(): Promise<boolean> {
       const data = await resp.json();
       const url = typeof data?.supabaseUrl === 'string' ? data.supabaseUrl.trim() : '';
       const anonKey = typeof data?.supabaseAnonKey === 'string' ? data.supabaseAnonKey.trim() : '';
+      runtimeConfigChecked = true;
       if (url.startsWith('https://') && anonKey) {
         return Boolean(initClient(url, anonKey));
       }
@@ -105,7 +108,6 @@ export async function ensureSupabaseConfigured(): Promise<boolean> {
     } catch {
       return false;
     } finally {
-      runtimeConfigChecked = true;
       runtimeConfigPromise = null;
     }
   })();

@@ -112,19 +112,25 @@ export const SchoolAdminPortal: React.FC = () => {
     setActiveSchoolTokens(tenantStore.getTokens(schoolId).filter((t) => t.is_active));
   }, [schoolId, activeMenu]);
 
-  // Kosongkan kelas bawaan otomatis satu kali jika sekolah belum memiliki siswa
+  // Refresh otomatis saat menerima pembaruan Supabase Realtime atau tab lain
   useEffect(() => {
     if (!schoolId) return;
-    const flagKey = `edujian_classes_emptied_v1_${schoolId}`;
-    if (!localStorage.getItem(flagKey)) {
-      localStorage.setItem(flagKey, '1');
-      const existingClasses = tenantStore.getClasses(schoolId);
-      const existingStudents = tenantStore.getStudents(schoolId);
-      if (existingClasses.length > 0 && existingStudents.length === 0) {
-        tenantStore.deleteAllClasses(schoolId);
-        setClasses([]);
-      }
-    }
+    const reloadSchoolPortal = () => {
+      setClasses(tenantStore.getClasses(schoolId));
+      setStudents(tenantStore.getStudents(schoolId));
+      setProctors(tenantStore.getProctors(schoolId));
+      setExams(tenantStore.getExams(schoolId));
+      setAllTickets(tkaStore.getTickets(schoolId));
+      setAnnouncements(tkaStore.getAnnouncements());
+      setActiveSchoolTokens(tenantStore.getTokens(schoolId).filter((t) => t.is_active));
+      setLastSyncTime(new Date().toLocaleTimeString('id-ID') + ' WIB');
+    };
+    window.addEventListener('sintesa-realtime-sync', reloadSchoolPortal);
+    window.addEventListener('storage', reloadSchoolPortal);
+    return () => {
+      window.removeEventListener('sintesa-realtime-sync', reloadSchoolPortal);
+      window.removeEventListener('storage', reloadSchoolPortal);
+    };
   }, [schoolId]);
 
   // Sync state with Superadmin

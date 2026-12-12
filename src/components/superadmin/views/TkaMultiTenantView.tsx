@@ -70,9 +70,9 @@ export const TkaMultiTenantView: React.FC<TkaMultiTenantViewProps> = ({
     setTimeout(() => {
       tenantStore.addAuditLog({
         school_id: broadcastTarget === 'all' ? null : broadcastTarget,
-        user_id: user?.id || '20000000-0000-4000-8000-000000000001',
+        user_id: user?.id || '00000000-0000-4000-8000-000000000000',
         user_role: 'super_admin',
-        user_email: user?.email || 'admin@kemdikbud.edujian.id',
+        user_email: user?.email || 'system@sintesa',
         action: 'BROADCAST_ANNOUNCEMENT',
         entity_type: 'TENANT_BROADCAST',
         details: { message: broadcastMessage, target: broadcastTarget },
