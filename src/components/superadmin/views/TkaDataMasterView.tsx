@@ -61,7 +61,30 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({ onDataChan
       (pr) => pr.school_id === schoolId && (!pr.user_id || !proctorProfileIds.has(pr.user_id))
     ).length;
 
-    return adminIds.size + proctorProfileIds.size + unlinkedProctorCount;
+    const studentProfiles = schoolProfiles.filter((p) => p.role === 'student');
+    const schoolStudents = students.filter((st) => st.school_id === schoolId);
+    const linkedStudentProfileIds = new Set<string>();
+    schoolStudents.forEach((st) => {
+      const matched = studentProfiles.find(
+        (p) =>
+          (st.user_id && p.id === st.user_id) ||
+          p.id === st.id ||
+          p.email.toLowerCase().startsWith(st.nisn.toLowerCase() + '@') ||
+          p.email.toLowerCase() === st.nisn.toLowerCase()
+      );
+      if (matched) linkedStudentProfileIds.add(matched.id);
+    });
+    const extraStudentProfileCount = studentProfiles.filter(
+      (p) => !linkedStudentProfileIds.has(p.id)
+    ).length;
+
+    return (
+      adminIds.size +
+      proctorProfileIds.size +
+      unlinkedProctorCount +
+      schoolStudents.length +
+      extraStudentProfileCount
+    );
   };
 
   const getSchoolParticipantCount = (schoolId: string): number => {
@@ -272,17 +295,15 @@ export const TkaDataMasterView: React.FC<TkaDataMasterViewProps> = ({ onDataChan
                   <span className="font-bold text-slate-800">{selectedSchoolDetail.principal_name}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Alamat:</span>
-                  <span className="font-medium text-slate-700 text-right">{selectedSchoolDetail.address}</span>
+                  <span className="text-slate-500">NIP Kepala Sekolah:</span>
+                  <span className="font-mono font-semibold text-slate-800">{selectedSchoolDetail.principal_nip || '-'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Kab/Kota & Provinsi:</span>
-                  <span className="font-medium text-slate-700">
-                    {selectedSchoolDetail.city_regency}, {selectedSchoolDetail.province}
-                  </span>
+                  <span className="text-slate-500">Kabupaten/Kota:</span>
+                  <span className="font-medium text-slate-700">{selectedSchoolDetail.city_regency}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Email Resmi:</span>
+                  <span className="text-slate-500">Username / Email Login:</span>
                   <span className="font-mono text-blue-700">{selectedSchoolDetail.email}</span>
                 </div>
                 <div className="flex justify-between">

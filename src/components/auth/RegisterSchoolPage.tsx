@@ -1,58 +1,37 @@
 import React, { useState } from 'react';
 import { useAuth, RegisterSchoolData } from '../../contexts/AuthContext';
-import { compressLogoImage } from '../../lib/imageUtils';
 import { TutWuriLogo } from '../common/TutWuriLogo';
 import {
-  Building2,
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   AlertCircle,
-  User,
-  Mail,
-  Phone,
-  Lock,
-  Upload,
-  RotateCcw,
   Eye,
   EyeOff,
-  Check,
+  Building2,
+  ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 
 interface RegisterSchoolPageProps {
   onBackToLogin: () => void;
 }
 
-type StepNumber = 1 | 2 | 3;
-
-const STEPS: { id: StepNumber; label: string }[] = [
-  { id: 1, label: 'Identitas Sekolah' },
-  { id: 2, label: 'Pimpinan & Logo' },
-  { id: 3, label: 'Akun Admin' },
-];
-
 export const RegisterSchoolPage: React.FC<RegisterSchoolPageProps> = ({ onBackToLogin }) => {
   const { registerSchool } = useAuth();
 
-  const [currentStep, setCurrentStep] = useState<StepNumber>(1);
   const [formData, setFormData] = useState<RegisterSchoolData>({
-    school_name: '',
     npsn: '',
+    school_name: '',
     education_level: 'SD',
     school_type: 'negeri',
-    address: '',
+    city_regency: '',
     principal_name: '',
     principal_nip: '',
-    academic_year: '2025/2026',
-    logo_url: '',
-    admin_name: '',
     email: '',
-    phone: '',
     password: '',
   });
 
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -60,94 +39,45 @@ export const RegisterSchoolPage: React.FC<RegisterSchoolPageProps> = ({ onBackTo
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({
+      ...prev,
+      [name]: name === 'npsn' ? value.replace(/\D/g, '').slice(0, 8) : value,
+    }));
     if (errorMessage) setErrorMessage(null);
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('File logo harus berupa gambar (PNG, JPG, SVG, atau WEBP).');
-      return;
+  const validateForm = (): string | null => {
+    if (!/^\d{8}$/.test(formData.npsn.trim())) {
+      return 'NPSN wajib diisi dengan 8 digit angka.';
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMessage('Ukuran logo maksimal 2 MB.');
-      return;
+    if (!formData.school_name.trim()) {
+      return 'Nama Satuan Pendidikan wajib diisi.';
     }
-    try {
-      const compressed = await compressLogoImage(file);
-      setErrorMessage(null);
-      setFormData((prev) => ({ ...prev, logo_url: compressed }));
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal memproses gambar logo.');
+    if (!formData.city_regency.trim()) {
+      return 'Kabupaten/Kota wajib diisi.';
     }
-  };
-
-  const validateStep = (step: StepNumber): string | null => {
-    if (step === 1) {
-      if (!formData.school_name.trim()) return 'Nama Sekolah wajib diisi.';
-      if (!/^\d{8}$/.test(formData.npsn.trim())) {
-        return 'NPSN harus berupa 8 digit angka sesuai pangkalan data Dapodik.';
-      }
-      if (!formData.academic_year.trim()) return 'Tahun Pelajaran wajib diisi.';
-      if (!formData.address.trim()) return 'Alamat Sekolah wajib diisi.';
-      return null;
+    if (!formData.principal_name.trim()) {
+      return 'Nama Kepala Sekolah wajib diisi.';
     }
-    if (step === 2) {
-      if (!formData.principal_name.trim()) return 'Nama Kepala Sekolah wajib diisi.';
-      return null;
+    if (!(formData.principal_nip || '').trim()) {
+      return 'NIP Kepala Sekolah wajib diisi (isi tanda "-" jika belum memiliki NIP).';
     }
-    if (step === 3) {
-      if (!formData.admin_name.trim()) return 'Nama Admin Sekolah pengelola wajib diisi.';
-      if (!formData.phone.trim()) return 'Nomor Telepon / WhatsApp wajib diisi.';
-      if (!formData.email.trim()) return 'Username / Email login wajib diisi.';
-      if (formData.password.length < 6) return 'Kata sandi minimal 6 karakter.';
-      if (formData.password !== confirmPassword) return 'Konfirmasi kata sandi tidak cocok.';
-      if (!agreedToTerms) return 'Centang pernyataan persetujuan pendaftaran terlebih dahulu.';
-      return null;
+    if (!formData.email.trim()) {
+      return 'Username wajib diisi.';
+    }
+    if (/\s/.test(formData.email.trim())) {
+      return 'Username tidak boleh mengandung spasi.';
+    }
+    if (formData.password.length < 6) {
+      return 'Kata sandi minimal 6 karakter.';
+    }
+    if (formData.password !== confirmPassword) {
+      return 'Konfirmasi kata sandi tidak cocok.';
     }
     return null;
-  };
-
-  const handleNextStep = () => {
-    setErrorMessage(null);
-    const err = validateStep(currentStep);
-    if (err) {
-      setErrorMessage(err);
-      return;
-    }
-    if (currentStep < 3) {
-      setCurrentStep((prev) => (prev + 1) as StepNumber);
-    }
-  };
-
-  const handlePrevStep = () => {
-    setErrorMessage(null);
-    if (currentStep > 1) {
-      setCurrentStep((prev) => (prev - 1) as StepNumber);
-    }
-  };
-
-  const handleStepTabClick = (targetStep: StepNumber) => {
-    setErrorMessage(null);
-    if (targetStep <= currentStep) {
-      setCurrentStep(targetStep);
-      return;
-    }
-    // Validate sequential steps up to target
-    for (let s = currentStep; s < targetStep; s++) {
-      const err = validateStep(s as StepNumber);
-      if (err) {
-        setErrorMessage(err);
-        return;
-      }
-    }
-    setCurrentStep(targetStep);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -155,450 +85,417 @@ export const RegisterSchoolPage: React.FC<RegisterSchoolPageProps> = ({ onBackTo
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (currentStep < 3) {
-      handleNextStep();
+    const validationError = validateForm();
+    if (validationError) {
+      setErrorMessage(validationError);
       return;
     }
 
-    for (const s of [1, 2, 3] as StepNumber[]) {
-      const err = validateStep(s);
-      if (err) {
-        setCurrentStep(s);
-        setErrorMessage(err);
-        return;
-      }
-    }
-
     setIsSubmitting(true);
-    const result = await registerSchool(formData);
-    setIsSubmitting(false);
-
-    if (!result.success) {
-      setErrorMessage(result.error || 'Terjadi kesalahan saat mendaftarkan sekolah.');
-    } else {
-      setSuccessMessage(
-        'Pendaftaran sekolah berhasil! Anda otomatis dialihkan ke Portal Admin Sekolah.'
-      );
+    try {
+      const result = await registerSchool({
+        ...formData,
+        admin_name: formData.principal_name.trim(),
+      });
+      if (!result.success) {
+        setErrorMessage(result.error || 'Terjadi kesalahan saat mendaftarkan satuan pendidikan.');
+      } else {
+        setSuccessMessage(
+          'Pendaftaran satuan pendidikan berhasil. Akun terintegrasi dengan konsol Super Admin dan Anda sedang dialihkan ke portal sekolah.'
+        );
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Gagal memproses pendaftaran. Silakan coba kembali.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen w-full bg-[#fcfdfe] relative overflow-x-hidden flex flex-col justify-center py-4 px-4 sm:px-6 lg:px-8">
-      {/* Subtle Background Accents aligned with Login Page */}
-      <div className="fixed -bottom-28 -left-24 pointer-events-none z-0 opacity-85">
-        <div className="w-[300px] h-[300px] bg-[#7bc0f7]/35 rounded-[3rem] -rotate-[24deg]"></div>
-      </div>
-      <div className="fixed -top-24 -right-24 pointer-events-none z-0 opacity-50">
-        <div className="w-[260px] h-[260px] bg-[#1976d2]/10 rounded-[3rem] rotate-12"></div>
-      </div>
+  const passwordsMatch =
+    confirmPassword.length > 0 && formData.password === confirmPassword;
+  const passwordsMismatch =
+    confirmPassword.length > 0 && formData.password !== confirmPassword;
 
-      <div className="relative z-10 max-w-3xl w-full mx-auto flex flex-col gap-3">
-        {/* Top Row: Back button + Step Indicator */}
-        <div className="flex items-center justify-between gap-3">
+  return (
+    <div className="min-h-screen w-full bg-slate-50 text-slate-900 flex flex-col font-sans antialiased">
+      {/* Top Bar */}
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <button
+          type="button"
+          onClick={onBackToLogin}
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 rounded-md"
+        >
+          <TutWuriLogo size={32} className="shrink-0" />
+          <span className="text-base font-extrabold tracking-tight text-slate-900">
+            SINTESA
+          </span>
+        </button>
+
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <span className="text-slate-900 whitespace-nowrap shrink-0">
+            Registrasi Satuan Pendidikan
+          </span>
+        </nav>
+
+        <div className="flex items-center shrink-0">
           <button
             type="button"
             onClick={onBackToLogin}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 bg-white px-3.5 py-2 rounded-lg border border-slate-200 transition whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kembali ke Halaman Masuk</span>
           </button>
-
-          <span className="text-xs font-semibold text-slate-500 tabular-nums whitespace-nowrap">
-            Langkah {currentStep} dari 3
-          </span>
         </div>
+      </header>
 
-        {/* Single-Screen Card Container */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          {/* Compact Header */}
-          <div className="bg-[#1b365d] px-6 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                <Building2 className="w-5 h-5 text-white" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
-                  Pendaftaran Sekolah Baru (SD / MI)
+      {/* Main Enterprise Registration Split */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 lg:py-10 flex items-start justify-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+          {/* Left Panel: Enterprise Onboarding Context */}
+          <aside className="lg:col-span-4 bg-slate-900 text-white rounded-2xl p-7 sm:p-8 flex flex-col justify-between gap-8">
+            <div className="space-y-6">
+              <div className="space-y-2.5">
+                <p className="text-xs font-medium text-sky-400 tracking-wide">
+                  Aktivasi Workspace Multi-Tenant
+                </p>
+                <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight leading-snug [text-wrap:balance]">
+                  Daftarkan Satuan Pendidikan Anda dalam Satu Langkah
                 </h1>
-                <p className="text-xs text-blue-100 truncate">
-                  SINTESA · Sistem Informasi Tes dan Asesmen Multi-Tenant
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  Seluruh profil sekolah dan kredensial administrator langsung tersinkronisasi ke pangkalan data dan menu Sekolah &amp; Pengguna pada portal Super Admin.
                 </p>
               </div>
-            </div>
-          </div>
 
-          {/* Stepper Navigation Bar */}
-          <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 grid grid-cols-3 gap-2">
-            {STEPS.map((step) => {
-              const isActive = currentStep === step.id;
-              const isCompleted = currentStep > step.id;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  onClick={() => handleStepTabClick(step.id)}
-                  className={`flex items-center justify-center sm:justify-start gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : isCompleted
-                      ? 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
-                      : 'bg-white text-slate-500 border border-slate-200 hover:text-slate-800'
-                  }`}
-                >
-                  <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold font-mono tabular-nums shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : isCompleted
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {isCompleted ? <Check className="w-3 h-3" /> : step.id}
-                  </span>
-                  <span className="truncate hidden sm:inline">{step.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Form Body */}
-          <form onSubmit={handleSubmit} className="p-5 sm:p-6 flex flex-col justify-between gap-4">
-            {/* Inline Feedback Alerts */}
-            {errorMessage && (
-              <div className="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2.5 text-xs text-red-800">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            {successMessage && (
-              <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-xs text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{successMessage}</span>
-              </div>
-            )}
-
-            {/* =============================================================== */}
-            {/* STEP 1: IDENTITAS SEKOLAH                                       */}
-            {/* =============================================================== */}
-            {currentStep === 1 && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    1. Identitas Satuan Pendidikan
-                  </h2>
-                  <span className="text-[11px] text-slate-400">Wajib diisi (*)</span>
+              <div className="space-y-4 pt-5 border-t border-slate-800 text-xs">
+                <div className="flex items-start gap-3">
+                  <Building2 className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-white">
+                      01. Isolasi Data Per NPSN
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Setiap satuan pendidikan memperoleh ruang kerja terpisah sesuai NPSN, jenjang, status sekolah, dan kabupaten/kota.
+                    </p>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      Nama Sekolah <span className="text-red-500">*</span>
+                <div className="flex items-start gap-3 pt-3 border-t border-slate-800/80">
+                  <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-white">
+                      02. Terintegrasi Konsol Super Admin
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Data sekolah dan status verifikasi langsung muncul pada daftar Sekolah &amp; Pengguna secara real-time.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 pt-3 border-t border-slate-800/80">
+                  <UserCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-white">
+                      03. Perhitungan Pengguna &amp; Peserta Otomatis
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Jumlah Pengguna dan Jumlah Peserta terisi otomatis oleh sistem begitu sekolah memiliki data pengawas atau peserta ujian.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-5 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between gap-3">
+              <span>SINTESA Asesmen Digital</span>
+              <span>·</span>
+              <span>Terhubung Supabase</span>
+            </div>
+          </aside>
+
+          {/* Right Panel: Unified Single-View Registration Form */}
+          <section className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
+            <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+              {/* Form Header */}
+              <div className="space-y-1">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Formulir Pendaftaran Sekolah Baru
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Lengkapi seluruh data satuan pendidikan, pimpinan, dan akun pengelola dalam satu formulir terpadu.
+                </p>
+              </div>
+
+              {/* Error / Success Alerts */}
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="px-4 py-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2.5 text-xs font-medium text-red-800"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
+              {successMessage && (
+                <div
+                  role="status"
+                  className="px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-2.5 text-xs font-medium text-emerald-800"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{successMessage}</span>
+                </div>
+              )}
+
+              {/* Section 1: Data Satuan Pendidikan */}
+              <div className="pt-5 border-t border-slate-200 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Identitas Satuan Pendidikan
+                  </h3>
+                  <span className="text-xs text-slate-500">Wajib diisi</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="reg-npsn"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      NPSN
                     </label>
                     <input
+                      id="reg-npsn"
+                      type="text"
+                      inputMode="numeric"
+                      name="npsn"
+                      maxLength={8}
+                      required
+                      placeholder="8 digit angka"
+                      value={formData.npsn}
+                      onChange={handleChange}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-8">
+                    <label
+                      htmlFor="reg-school-name"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Nama Satuan Pendidikan
+                    </label>
+                    <input
+                      id="reg-school-name"
                       type="text"
                       name="school_name"
+                      required
                       placeholder="Contoh: SD Negeri 01 Nusantara"
                       value={formData.school_name}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      NPSN (8 Digit) <span className="text-red-500">*</span>
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="reg-education-level"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Jenjang
+                    </label>
+                    <select
+                      id="reg-education-level"
+                      name="education_level"
+                      value={formData.education_level}
+                      onChange={handleChange}
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
+                    >
+                      <option value="SD">SD</option>
+                      <option value="MI">MI</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="reg-school-type"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Status Sekolah
+                    </label>
+                    <select
+                      id="reg-school-type"
+                      name="school_type"
+                      value={formData.school_type}
+                      onChange={handleChange}
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
+                    >
+                      <option value="negeri">Negeri</option>
+                      <option value="swasta">Swasta</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor="reg-city-regency"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Kabupaten/Kota
                     </label>
                     <input
+                      id="reg-city-regency"
                       type="text"
-                      name="npsn"
-                      maxLength={8}
-                      placeholder="Contoh: 20101001"
-                      value={formData.npsn}
+                      name="city_regency"
+                      required
+                      placeholder="Contoh: Kota Jakarta Pusat / Kab. Bandung"
+                      value={formData.city_regency}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Jenjang</label>
-                      <select
-                        name="education_level"
-                        value={formData.education_level}
-                        onChange={handleChange}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="SD">SD</option>
-                        <option value="MI">MI</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Status</label>
-                      <select
-                        name="school_type"
-                        value={formData.school_type}
-                        onChange={handleChange}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="negeri">Negeri</option>
-                        <option value="swasta">Swasta</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      Tahun Pelajaran <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="academic_year"
-                      list="register-tahun-pelajaran-list"
-                      placeholder="Contoh: 2025/2026"
-                      value={formData.academic_year}
-                      onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    />
-                    <datalist id="register-tahun-pelajaran-list">
-                      <option value="2024/2025" />
-                      <option value="2025/2026" />
-                      <option value="2026/2027" />
-                    </datalist>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      Alamat Sekolah <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      name="address"
-                      placeholder="Masukkan alamat lengkap satuan pendidikan..."
-                      value={formData.address}
-                      onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500 resize-none"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
                     />
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* =============================================================== */}
-            {/* STEP 2: PIMPINAN & LOGO SEKOLAH                                 */}
-            {/* =============================================================== */}
-            {currentStep === 2 && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    2. Pimpinan &amp; Logo Satuan Pendidikan
-                  </h2>
-                  <span className="text-[11px] text-slate-400">Wajib diisi (*)</span>
-                </div>
+              {/* Section 2: Pimpinan Satuan Pendidikan */}
+              <div className="pt-5 border-t border-slate-200 space-y-4">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Pimpinan Satuan Pendidikan
+                </h3>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      Nama Kepala Sekolah <span className="text-red-500">*</span>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                  <div className="sm:col-span-7">
+                    <label
+                      htmlFor="reg-principal-name"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Nama Kepala Sekolah
                     </label>
                     <input
+                      id="reg-principal-name"
                       type="text"
                       name="principal_name"
+                      required
                       placeholder="Nama lengkap beserta gelar"
                       value={formData.principal_name}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">
-                      NIP Kepala Sekolah
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="reg-principal-nip"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      NIP
                     </label>
                     <input
+                      id="reg-principal-nip"
                       type="text"
                       name="principal_nip"
-                      placeholder="Contoh: 197004121994031005 (opsional)"
+                      required
+                      placeholder="197004121994031005 atau -"
                       value={formData.principal_nip || ''}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 placeholder:font-sans focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
                     />
-                  </div>
-
-                  <div className="sm:col-span-2 pt-1">
-                    <label className="block text-slate-700 font-semibold mb-2">
-                      Logo Sekolah (Opsional)
-                    </label>
-                    <div className="flex items-center gap-4 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                      <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
-                        {formData.logo_url ? (
-                          <img
-                            src={formData.logo_url}
-                            alt="Preview Logo Sekolah"
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <TutWuriLogo size={46} />
-                        )}
-                      </div>
-
-                      <div className="flex-1 min-w-0 space-y-1.5">
-                        <div className="text-slate-700 font-semibold truncate">
-                          {formData.logo_url
-                            ? 'Logo kustom sekolah aktif'
-                            : 'Menggunakan logo default Tut Wuri Handayani'}
-                        </div>
-                        <p className="text-[11px] text-slate-500">
-                          Format PNG, JPG, SVG, atau WEBP (maks. 2 MB). Dapat diubah kapan saja setelah masuk.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg font-semibold cursor-pointer transition whitespace-nowrap">
-                            <Upload className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Pilih Logo</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleLogoUpload}
-                              className="hidden"
-                            />
-                          </label>
-                          {formData.logo_url && (
-                            <button
-                              type="button"
-                              onClick={() => setFormData((prev) => ({ ...prev, logo_url: '' }))}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold transition whitespace-nowrap"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Reset Default</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* =============================================================== */}
-            {/* STEP 3: AKUN ADMIN SEKOLAH & KONFIRMASI                         */}
-            {/* =============================================================== */}
-            {currentStep === 3 && (
-              <div className="space-y-3.5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    3. Akun Admin Sekolah &amp; Konfirmasi
-                  </h2>
-                  <span className="text-[11px] text-slate-400">Wajib diisi (*)</span>
-                </div>
+              {/* Section 3: Kredensial Akun Pengelola */}
+              <div className="pt-5 border-t border-slate-200 space-y-4">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Kredensial Akses Admin Sekolah
+                </h3>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Nama Admin / Operator <span className="text-red-500">*</span>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                  <div className="sm:col-span-12">
+                    <label
+                      htmlFor="reg-username"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Username
                     </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
-                        type="text"
-                        name="admin_name"
-                        placeholder="Nama penanggung jawab"
-                        value={formData.admin_name}
-                        onChange={handleChange}
-                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
+                    <input
+                      id="reg-username"
+                      type="text"
+                      name="email"
+                      required
+                      autoComplete="username"
+                      placeholder="Contoh: admin.sdn01 atau admin@sekolah.sch.id"
+                      value={formData.email}
+                      onChange={handleChange}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 placeholder:font-sans focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
+                    />
                   </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      No. Telepon / WhatsApp <span className="text-red-500">*</span>
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor="reg-password"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Kata Sandi
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                       <input
-                        type="tel"
-                        name="phone"
-                        placeholder="0812xxxxxxxx"
-                        value={formData.phone}
-                        onChange={handleChange}
-                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Username / Email Login Sekolah <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
-                        type="text"
-                        name="email"
-                        placeholder="admin.sdn@kemdikbud.id"
-                        value={formData.email}
-                        onChange={handleChange}
-                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Kata Sandi <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
+                        id="reg-password"
                         type={showPassword ? 'text' : 'password'}
                         name="password"
+                        required
+                        autoComplete="new-password"
                         placeholder="Minimal 6 karakter"
                         value={formData.password}
                         onChange={handleChange}
-                        className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                        className="w-full min-h-[42px] pl-3.5 pr-11 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 transition"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
                         tabIndex={-1}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 transition"
-                        title={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                        aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-md transition-colors cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Konfirmasi Kata Sandi <span className="text-red-500">*</span>
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor="reg-confirm-password"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Konfirmasi Kata Sandi
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                       <input
+                        id="reg-confirm-password"
                         type={showConfirmPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
                         placeholder="Ulangi kata sandi"
                         value={confirmPassword}
                         onChange={(e) => {
                           setConfirmPassword(e.target.value);
                           if (errorMessage) setErrorMessage(null);
                         }}
-                        className={`w-full pl-9 pr-9 py-2 border rounded-lg focus:outline-hidden focus:ring-2 ${
-                          confirmPassword && formData.password !== confirmPassword
-                            ? 'border-red-300 focus:ring-red-500'
-                            : 'border-slate-300 focus:ring-blue-500'
+                        className={`w-full min-h-[42px] pl-3.5 pr-11 py-2 text-sm text-slate-900 bg-white border rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:ring-2 transition ${
+                          passwordsMismatch
+                            ? 'border-red-300 focus:border-red-500 focus:ring-red-500/15'
+                            : 'border-slate-300 focus:border-sky-600 focus:ring-sky-600/15'
                         }`}
                       />
                       <button
                         type="button"
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                         tabIndex={-1}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 transition"
-                        title={showConfirmPassword ? 'Sembunyikan konfirmasi' : 'Lihat konfirmasi'}
+                        aria-label={
+                          showConfirmPassword
+                            ? 'Sembunyikan konfirmasi kata sandi'
+                            : 'Lihat konfirmasi kata sandi'
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-md transition-colors cursor-pointer"
                       >
                         {showConfirmPassword ? (
                           <EyeOff className="w-4 h-4" />
@@ -607,88 +504,51 @@ export const RegisterSchoolPage: React.FC<RegisterSchoolPageProps> = ({ onBackTo
                         )}
                       </button>
                     </div>
-                    {confirmPassword && (
-                      <span
-                        className={`text-[10px] mt-0.5 block font-medium ${
-                          formData.password === confirmPassword ? 'text-emerald-600' : 'text-red-600'
-                        }`}
-                      >
-                        {formData.password === confirmPassword
-                          ? 'Kata sandi cocok'
-                          : 'Konfirmasi kata sandi tidak cocok'}
-                      </span>
+                    {passwordsMatch && (
+                      <p className="text-xs text-emerald-700 font-medium mt-1">
+                        Kata sandi cocok
+                      </p>
+                    )}
+                    {passwordsMismatch && (
+                      <p className="text-xs text-red-700 font-medium mt-1">
+                        Konfirmasi kata sandi belum sesuai
+                      </p>
                     )}
                   </div>
                 </div>
-
-                {/* Terms Agreement */}
-                <label className="flex items-start gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={agreedToTerms}
-                    onChange={(e) => {
-                      setAgreedToTerms(e.target.checked);
-                      if (errorMessage) setErrorMessage(null);
-                    }}
-                    className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>
-                    Saya menyatakan data pendaftaran sekolah ini benar dan sah serta bersedia mengelola akun ujian sesuai ketentuan evaluasi pendidikan jenjang Sekolah Dasar.
-                  </span>
-                </label>
               </div>
-            )}
 
-            {/* Wizard Footer Navigation */}
-            <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200">
-              {currentStep === 1 ? (
-                <button
-                  type="button"
-                  onClick={onBackToLogin}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition whitespace-nowrap shrink-0"
-                >
-                  Sudah punya akun? Masuk
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handlePrevStep}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition whitespace-nowrap shrink-0"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Sebelumnya</span>
-                </button>
-              )}
+              {/* System Auto-Count Note & Submit Row */}
+              <div className="pt-5 border-t border-slate-200 space-y-4">
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Jumlah Pengguna dan Jumlah Peserta pada menu Sekolah &amp; Pengguna Super Admin terisi otomatis oleh sistem ketika sekolah sudah menambahkan akun pengawas atau peserta ujian.
+                </p>
 
-              {currentStep < 3 ? (
-                <button
-                  type="button"
-                  onClick={handleNextStep}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition whitespace-nowrap shrink-0"
-                >
-                  <span>Selanjutnya</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  {isSubmitting ? (
-                    'Memproses Registrasi...'
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Daftarkan Sekolah</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          </form>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="text-xs text-slate-600">
+                    Sudah memiliki akun satuan pendidikan?{' '}
+                    <button
+                      type="button"
+                      onClick={onBackToLogin}
+                      className="font-semibold text-sky-700 hover:text-sky-800 hover:underline cursor-pointer"
+                    >
+                      Masuk di sini
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="min-h-[42px] px-6 py-2.5 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {isSubmitting ? 'Mendaftarkan Sekolah...' : 'Daftarkan Sekolah'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

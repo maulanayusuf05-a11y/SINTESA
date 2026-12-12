@@ -23,18 +23,18 @@ export interface RegisterSchoolData {
   npsn: string;
   education_level: 'SD' | 'MI';
   school_type: 'negeri' | 'swasta';
-  address: string;
+  city_regency: string;
   principal_name: string;
   principal_nip?: string;
-  academic_year: string;
+  email: string;
+  password: string;
+  address?: string;
+  academic_year?: string;
   logo_url?: string;
   province?: string;
-  city_regency?: string;
   district?: string;
-  admin_name: string;
-  email: string;
-  phone: string;
-  password: string;
+  admin_name?: string;
+  phone?: string;
 }
 
 interface AuthContextType {
@@ -702,6 +702,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let newAdminId = generateUuid();
     const nowIso = new Date().toISOString();
 
+    const resolvedAdminName =
+      data.admin_name?.trim() ||
+      data.principal_name.trim() ||
+      `Admin ${data.school_name.trim()}`;
+
     // Opsional: Daftarkan juga ke Supabase Auth bila berbentuk email dan Supabase aktif
     const sbSignup = getSupabaseClient();
     if (isSupabaseReady() && sbSignup && data.email.includes('@')) {
@@ -711,7 +716,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           password: data.password,
           options: {
             data: {
-              full_name: data.admin_name.trim(),
+              full_name: resolvedAdminName,
               role: 'school_admin',
               school_id: newSchoolId,
             },
@@ -731,11 +736,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       name: data.school_name.trim(),
       education_level: data.education_level,
       school_type: data.school_type,
-      address: data.address.trim(),
-      province: data.province?.trim() || 'Indonesia',
+      address: data.address?.trim() || '-',
+      province: data.province?.trim() || '-',
       city_regency: data.city_regency?.trim() || '-',
       district: data.district?.trim() || '-',
-      phone: data.phone.trim(),
+      phone: data.phone?.trim() || '',
       email: data.email.trim(),
       principal_name: data.principal_name.trim(),
       principal_nip: data.principal_nip?.trim() || '-',
@@ -749,9 +754,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newAdminProfile: Profile & { role: UserRole; password?: string } = {
       id: newAdminId,
       school_id: newSchoolId,
-      full_name: data.admin_name.trim(),
+      full_name: resolvedAdminName,
       email: data.email.trim(),
-      phone: data.phone.trim(),
+      phone: data.phone?.trim() || '',
       role: 'school_admin',
       password: data.password,
       created_at: nowIso,
@@ -809,7 +814,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       details: {
         npsn: data.npsn,
         school_name: data.school_name,
-        admin_name: data.admin_name,
+        admin_name: resolvedAdminName,
         default_classes_created: 0,
       },
     });
@@ -819,6 +824,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(newAdminProfile);
     setCurrentSchool(newSchool);
     safeStorage.setItem('edujian_active_session', JSON.stringify(newAdminProfile));
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sintesa-realtime-sync'));
+    }
 
     await flushServerSync();
     return { success: true, schoolId: newSchoolId };
