@@ -13,6 +13,8 @@ export type QuestionType =
   | 'pg_tunggal'
   | 'pg_kompleks'
   | 'pg_kategori'
+  | 'survei_karakter'
+  | 'survei_lingkungan_belajar'
   | 'multiple_choice'
   | 'true_false'
   | 'short_answer';

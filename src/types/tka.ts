@@ -160,7 +160,12 @@ export interface QuestionCategoryItem {
   id: string;
   code: string;
   name: string;
-  default_type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  default_type:
+    | 'pg_tunggal'
+    | 'pg_kompleks'
+    | 'pg_kategori'
+    | 'survei_karakter'
+    | 'survei_lingkungan_belajar';
   description: string;
   is_active: boolean;
   created_at: string;
@@ -186,7 +191,12 @@ export interface CentralQuestionItem {
   category_id: string;
   category_name: string;
   grade_level: number;
-  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  type:
+    | 'pg_tunggal'
+    | 'pg_kompleks'
+    | 'pg_kategori'
+    | 'survei_karakter'
+    | 'survei_lingkungan_belajar';
   prompt: string;
   options?: { key: string; text: string; is_correct: boolean }[];
   category_labels?: string[];

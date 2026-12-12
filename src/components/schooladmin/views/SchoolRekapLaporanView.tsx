@@ -211,6 +211,18 @@ export const SchoolRekapLaporanView: React.FC<SchoolRekapLaporanViewProps> = ({
       const catAns = ans.answer_payload?.category_answers || {};
       return stmts.length > 0 && stmts.every((st) => catAns[st.id] === st.correct_category);
     }
+    if (q.type === 'survei_karakter' || q.type === 'survei_lingkungan_belajar') {
+      const chosenKey = ans.answer_payload?.selected_keys?.[0];
+      const correctOpt = (q.options || []).find((o) => o.is_correct);
+      if (!correctOpt) {
+        return Boolean(chosenKey || ans.selected_option_id || ans.answer_text);
+      }
+      return (
+        ans.selected_option_id === correctOpt.id ||
+        chosenKey === correctOpt.option_key ||
+        ans.answer_text === correctOpt.option_key
+      );
+    }
     return false;
   };
 
@@ -625,7 +637,17 @@ export const SchoolRekapLaporanView: React.FC<SchoolRekapLaporanViewProps> = ({
                         <div className="line-clamp-2">{row.prompt}</div>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[10px] uppercase text-slate-600">
-                        {row.type}
+                        {row.type === 'pg_tunggal'
+                          ? 'PG Tunggal'
+                          : row.type === 'pg_kompleks'
+                          ? 'PG Kompleks'
+                          : row.type === 'pg_kategori'
+                          ? 'PG Kategori'
+                          : row.type === 'survei_karakter'
+                          ? 'Survei Karakter'
+                          : row.type === 'survei_lingkungan_belajar'
+                          ? 'Survei Lingk. Belajar'
+                          : row.type}
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono">{row.answered}</td>
                       <td className="py-2.5 px-3 text-center font-mono text-emerald-700 font-bold">

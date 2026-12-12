@@ -138,6 +138,19 @@ export const TkaHasilAnalisisView: React.FC<TkaHasilAnalisisViewProps> = ({
         correctKeys.every((k, i) => k === pickedKeys[i])
       );
     }
+    if (q.type === 'survei_karakter' || q.type === 'survei_lingkungan_belajar') {
+      const chosenKey = ans.answer_payload?.selected_keys?.[0];
+      const correctOpt = (q.options || []).find((o) => o.is_correct);
+      if (!correctOpt) {
+        return Boolean(chosenKey || ans.selected_option_id || ans.answer_text);
+      }
+      return (
+        ans.selected_option_id === correctOpt.id ||
+        ans.selected_option_id === correctOpt.option_key ||
+        ans.answer_text === correctOpt.option_key ||
+        chosenKey === correctOpt.option_key
+      );
+    }
     // pg_tunggal / multiple_choice
     const correctOpt = (q.options || []).find((o) => o.is_correct);
     if (!correctOpt) return false;
@@ -436,6 +449,10 @@ export const TkaHasilAnalisisView: React.FC<TkaHasilAnalisisViewProps> = ({
                           ? 'PG Kompleks'
                           : st.question.type === 'pg_kategori'
                           ? 'PG Kategori'
+                          : st.question.type === 'survei_karakter'
+                          ? 'Survei Karakter'
+                          : st.question.type === 'survei_lingkungan_belajar'
+                          ? 'Survei Lingkungan Belajar'
                           : st.question.type}
                       </td>
                       <td className="py-3 px-3 text-slate-700 max-w-md">

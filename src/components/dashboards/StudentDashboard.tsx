@@ -62,9 +62,18 @@ const MONTH_OPTIONS = [
 const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'));
 const YEAR_OPTIONS = Array.from({ length: 18 }, (_, i) => String(2005 + i));
 
-const normalizeQType = (t: Question['type']): 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori' => {
+const normalizeQType = (
+  t: Question['type']
+):
+  | 'pg_tunggal'
+  | 'pg_kompleks'
+  | 'pg_kategori'
+  | 'survei_karakter'
+  | 'survei_lingkungan_belajar' => {
   if (t === 'pg_kompleks') return 'pg_kompleks';
   if (t === 'pg_kategori' || t === 'true_false') return 'pg_kategori';
+  if (t === 'survei_karakter') return 'survei_karakter';
+  if (t === 'survei_lingkungan_belajar') return 'survei_lingkungan_belajar';
   return 'pg_tunggal';
 };
 
@@ -352,6 +361,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
           }
         });
         earnedWeight += (correctCount / statements.length) * weight;
+      } else if (norm === 'survei_karakter' || norm === 'survei_lingkungan_belajar') {
+        const chosen = ans.answer_payload?.selected_keys?.[0];
+        if (!chosen) return;
+        const correctOpt = (q.options || []).find((o) => o.is_correct);
+        if (correctOpt) {
+          if (chosen === correctOpt.option_key) {
+            earnedWeight += weight;
+          }
+        } else {
+          // Survei skala Likert tanpa kunci mutlak: bernilai penuh saat diisi siswa
+          earnedWeight += weight;
+        }
       }
     });
 
@@ -395,6 +416,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
         isCorrect =
           statements.length > 0 &&
           statements.every((st) => catAns[st.id] && catAns[st.id] === st.correct_category);
+      } else if (norm === 'survei_karakter' || norm === 'survei_lingkungan_belajar') {
+        const chosen = ans?.answer_payload?.selected_keys?.[0];
+        const correctOpt = (q.options || []).find((o) => o.is_correct);
+        isCorrect = correctOpt
+          ? Boolean(chosen && chosen === correctOpt.option_key)
+          : Boolean(chosen);
       }
 
       if (isCorrect) correctCount += 1;
@@ -1262,6 +1289,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
                       ? 'Pilihan Ganda'
                       : currentNorm === 'pg_kompleks'
                       ? 'Pilihan Ganda Kompleks'
+                      : currentNorm === 'survei_karakter'
+                      ? 'Survei Karakter'
+                      : currentNorm === 'survei_lingkungan_belajar'
+                      ? 'Survei Lingkungan Belajar'
                       : 'PG Kategori'}
                   </span>
                 </div>
@@ -1331,9 +1362,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
                   {currentQuestion.prompt}
                 </div>
 
-                {/* PG TUNGGAL */}
-                {currentNorm === 'pg_tunggal' && (
+                {/* PG TUNGGAL & SURVEI ANBK (KARAKTER / LINGKUNGAN BELAJAR) */}
+                {(currentNorm === 'pg_tunggal' ||
+                  currentNorm === 'survei_karakter' ||
+                  currentNorm === 'survei_lingkungan_belajar') && (
                   <div className="space-y-2.5">
+                    {(currentNorm === 'survei_karakter' ||
+                      currentNorm === 'survei_lingkungan_belajar') && (
+                      <div className="text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200/80 rounded-lg px-3 py-2">
+                        {currentNorm === 'survei_karakter'
+                          ? 'Pilih satu pernyataan yang paling sesuai dengan sikap atau kebiasaan diri Anda.'
+                          : 'Pilih satu pernyataan yang paling menggambarkan kondisi kelas dan sekolah Anda.'}
+                      </div>
+                    )}
                     {currentOptions.map((opt) => {
                       const picked = currentAns?.answer_payload?.selected_keys?.[0] === opt.option_key;
                       return (

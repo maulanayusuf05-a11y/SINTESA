@@ -31,7 +31,8 @@ const GEMINI_RESPONSE_SCHEMA = {
     properties: {
       type: {
         type: Type.STRING,
-        description: 'Harus salah satu dari: pg_tunggal, pg_kompleks, pg_kategori',
+        description:
+          'Harus salah satu dari: pg_tunggal, pg_kompleks, pg_kategori, survei_karakter, survei_lingkungan_belajar',
       },
       prompt: {
         type: Type.STRING,
@@ -176,7 +177,7 @@ async function callCloudflareWorkersAiRest(promptText: string) {
 
 FORMAT OUTPUT WAJIB:
 Kembalikan HANYA objek JSON murni berbentuk:
-{"questions":[{"type":"pg_tunggal|pg_kompleks|pg_kategori","prompt":"...","score_weight":1,"explanation":"...","options":[{"option_key":"A","option_text":"...","is_correct":true}],"category_labels":[],"category_statements":[]}]}`;
+{"questions":[{"type":"pg_tunggal|pg_kompleks|pg_kategori|survei_karakter|survei_lingkungan_belajar","prompt":"...","score_weight":1,"explanation":"...","options":[{"option_key":"A","option_text":"...","is_correct":true}],"category_labels":[],"category_statements":[]}]}`;
 
   const resp = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${DEFAULT_WORKERS_AI_MODEL}`,
@@ -469,6 +470,8 @@ async function startServer() {
         pgTunggalCount = 3,
         pgKompleksCount = 1,
         pgKategoriCount = 1,
+        surveiKarakterCount = 0,
+        surveiLingkunganBelajarCount = 0,
         categoryLabels,
         extraInstructions,
         provider,
@@ -479,7 +482,12 @@ async function startServer() {
         return res.status(400).json({ error: 'Mata pelajaran dan topik materi wajib diisi.' });
       }
 
-      const total = Number(pgTunggalCount) + Number(pgKompleksCount) + Number(pgKategoriCount);
+      const total =
+        Number(pgTunggalCount) +
+        Number(pgKompleksCount) +
+        Number(pgKategoriCount) +
+        Number(surveiKarakterCount) +
+        Number(surveiLingkunganBelajarCount);
       if (total <= 0 || total > 30) {
         return res
           .status(400)
@@ -494,6 +502,8 @@ async function startServer() {
         pgTunggalCount: Number(pgTunggalCount) || 0,
         pgKompleksCount: Number(pgKompleksCount) || 0,
         pgKategoriCount: Number(pgKategoriCount) || 0,
+        surveiKarakterCount: Number(surveiKarakterCount) || 0,
+        surveiLingkunganBelajarCount: Number(surveiLingkunganBelajarCount) || 0,
         categoryLabels: Array.isArray(categoryLabels) ? categoryLabels : undefined,
         extraInstructions: extraInstructions ? String(extraInstructions) : undefined,
       });

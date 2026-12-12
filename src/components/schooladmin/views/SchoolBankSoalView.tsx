@@ -43,6 +43,8 @@ import {
   BookOpen,
   PlayCircle,
   RefreshCw,
+  HeartHandshake,
+  School as SchoolIcon,
 } from 'lucide-react';
 
 interface SchoolBankSoalViewProps {
@@ -50,10 +52,17 @@ interface SchoolBankSoalViewProps {
   initialViewMode?: 'banks' | 'exams';
 }
 
+type SupportedQuestionFormat =
+  | 'pg_tunggal'
+  | 'pg_kompleks'
+  | 'pg_kategori'
+  | 'survei_karakter'
+  | 'survei_lingkungan_belajar';
+
 interface DraftQuestionItem {
   tempId: string;
   selected: boolean;
-  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  type: SupportedQuestionFormat;
   prompt: string;
   score_weight: number;
   explanation: string;
@@ -87,6 +96,16 @@ const QUESTION_TYPE_META: Record<
     short: 'PG Kategori',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
+  survei_karakter: {
+    label: 'Survei Karakter',
+    short: 'Survei Karakter',
+    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+  },
+  survei_lingkungan_belajar: {
+    label: 'Survei Lingkungan Belajar',
+    short: 'Survei Lingk.',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
   true_false: {
     label: 'PG Kategori',
     short: 'Benar/Salah',
@@ -99,23 +118,30 @@ const QUESTION_TYPE_META: Record<
   },
 };
 
-const normalizeType = (t: QuestionType): 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori' => {
+const normalizeType = (t: QuestionType): SupportedQuestionFormat => {
   if (t === 'pg_kompleks') return 'pg_kompleks';
   if (t === 'pg_kategori' || t === 'true_false') return 'pg_kategori';
+  if (t === 'survei_karakter') return 'survei_karakter';
+  if (t === 'survei_lingkungan_belajar') return 'survei_lingkungan_belajar';
   return 'pg_tunggal';
 };
 
 const createEmptyQuestionForm = (
-  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori' = 'pg_tunggal'
+  type: SupportedQuestionFormat = 'pg_tunggal'
 ): DraftQuestionItem => ({
   tempId: generateUuid(),
   selected: true,
   type,
   prompt: '',
-  score_weight: type === 'pg_tunggal' ? 1 : 2,
+  score_weight:
+    type === 'pg_tunggal' ||
+    type === 'survei_karakter' ||
+    type === 'survei_lingkungan_belajar'
+      ? 1
+      : 2,
   explanation: '',
   options: [
-    { option_key: 'A', option_text: '', is_correct: true },
+    { option_key: 'A', option_text: '', is_correct: type === 'pg_tunggal' },
     { option_key: 'B', option_text: '', is_correct: false },
     { option_key: 'C', option_text: '', is_correct: false },
     { option_key: 'D', option_text: '', is_correct: false },
@@ -181,6 +207,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
   const [aiPgTunggal, setAiPgTunggal] = useState(3);
   const [aiPgKompleks, setAiPgKompleks] = useState(1);
   const [aiPgKategori, setAiPgKategori] = useState(1);
+  const [aiSurveiKarakter, setAiSurveiKarakter] = useState(0);
+  const [aiSurveiLingkungan, setAiSurveiLingkungan] = useState(0);
   const [aiCategoryPreset, setAiCategoryPreset] = useState('Benar|Salah');
   const [aiExtraInstructions, setAiExtraInstructions] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -432,7 +460,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
     setShowQuestionEditor(true);
   };
 
-  const handleSwitchQuestionType = (nextType: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori') => {
+  const handleSwitchQuestionType = (nextType: SupportedQuestionFormat) => {
     setQForm((prev) => {
       const updated = { ...prev, type: nextType };
       if (nextType === 'pg_tunggal') {
@@ -442,6 +470,15 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
       } else if (nextType === 'pg_kompleks') {
         if (updated.options.filter((o) => o.is_correct).length === 0 && updated.options.length >= 2) {
           updated.options = updated.options.map((o, i) => ({ ...o, is_correct: i < 2 }));
+        }
+      } else if (nextType === 'survei_karakter' || nextType === 'survei_lingkungan_belajar') {
+        if (updated.options.every((o) => !o.option_text.trim())) {
+          updated.options = [
+            { option_key: 'A', option_text: 'Sangat Setuju', is_correct: false },
+            { option_key: 'B', option_text: 'Setuju', is_correct: false },
+            { option_key: 'C', option_text: 'Tidak Setuju', is_correct: false },
+            { option_key: 'D', option_text: 'Sangat Tidak Setuju', is_correct: false },
+          ];
         }
       } else if (nextType === 'pg_kategori') {
         if (updated.category_labels.length < 2) {
@@ -465,13 +502,16 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
       return;
     }
 
+    const isSurvey =
+      qForm.type === 'survei_karakter' || qForm.type === 'survei_lingkungan_belajar';
+
     if (qForm.type !== 'pg_kategori') {
       const filled = qForm.options.filter((o) => o.option_text.trim().length > 0);
       if (filled.length < 2) {
         showToast('Minimal harus ada 2 pilihan jawaban yang diisi.', 'error');
         return;
       }
-      if (!filled.some((o) => o.is_correct)) {
+      if (!isSurvey && !filled.some((o) => o.is_correct)) {
         showToast('Pilih minimal 1 kunci jawaban benar.', 'error');
         return;
       }
@@ -595,7 +635,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
       return;
     }
 
-    const total = aiPgTunggal + aiPgKompleks + aiPgKategori;
+    const total =
+      aiPgTunggal + aiPgKompleks + aiPgKategori + aiSurveiKarakter + aiSurveiLingkungan;
     if (total <= 0) {
       setAiError('Pilih minimal 1 jumlah soal untuk dibuat oleh AI.');
       return;
@@ -616,6 +657,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
           pgTunggalCount: aiPgTunggal,
           pgKompleksCount: aiPgKompleks,
           pgKategoriCount: aiPgKategori,
+          surveiKarakterCount: aiSurveiKarakter,
+          surveiLingkunganBelajarCount: aiSurveiLingkungan,
           categoryLabels: aiCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
           extraInstructions: aiExtraInstructions.trim() || undefined,
           provider: currentPolicy.preferredProvider,
@@ -923,6 +966,8 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
     tunggal: list.filter((q) => normalizeType(q.type) === 'pg_tunggal').length,
     kompleks: list.filter((q) => normalizeType(q.type) === 'pg_kompleks').length,
     kategori: list.filter((q) => normalizeType(q.type) === 'pg_kategori').length,
+    surveiKarakter: list.filter((q) => normalizeType(q.type) === 'survei_karakter').length,
+    surveiLingkungan: list.filter((q) => normalizeType(q.type) === 'survei_lingkungan_belajar').length,
   });
 
   return (
@@ -962,7 +1007,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
             <p className="text-xs text-blue-200 mt-1 max-w-2xl">
               {viewMode === 'exams'
                 ? 'Kelola paket ujian, durasi, KKM, acak soal/opsi, serta terbitkan token ujian untuk peserta didik.'
-                : 'Buat soal otomatis dengan AI, unggah naskah soal PDF / Word (.docx), dan edit kunci jawaban untuk PG Tunggal, PG Kompleks, dan PG Kategori.'}
+                : 'Buat soal otomatis dengan AI, unggah naskah soal PDF / Word (.docx), dan kelola PG Tunggal, PG Kompleks, PG Kategori, Survei Karakter, & Survei Lingkungan Belajar.'}
             </p>
           </div>
 
@@ -1096,6 +1141,16 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                         <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
                           PG Kategori: {counts.kategori}
                         </span>
+                        {counts.surveiKarakter > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200">
+                            Survei Karakter: {counts.surveiKarakter}
+                          </span>
+                        )}
+                        {counts.surveiLingkungan > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
+                            Survei Lingk.: {counts.surveiLingkungan}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1279,6 +1334,26 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                         }`}
                       >
                         PG Kategori ({counts.kategori})
+                      </button>
+                      <button
+                        onClick={() => setQuestionTypeFilter('survei_karakter')}
+                        className={`px-2.5 py-1 rounded-lg border transition ${
+                          questionTypeFilter === 'survei_karakter'
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-teal-50 text-teal-700 border-teal-200'
+                        }`}
+                      >
+                        Survei Karakter ({counts.surveiKarakter})
+                      </button>
+                      <button
+                        onClick={() => setQuestionTypeFilter('survei_lingkungan_belajar')}
+                        className={`px-2.5 py-1 rounded-lg border transition ${
+                          questionTypeFilter === 'survei_lingkungan_belajar'
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                        }`}
+                      >
+                        Survei Lingk. Belajar ({counts.surveiLingkungan})
                       </button>
                     </>
                   );
@@ -1756,9 +1831,9 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="font-bold text-slate-700 text-[11px] uppercase tracking-wider">
-                  Komposisi Tipe Soal yang Dibuat
+                  Komposisi Tipe Soal &amp; Survei ANBK
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-blue-700 mb-1">PG Tunggal</label>
                     <input
@@ -1767,7 +1842,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                       max={20}
                       value={aiPgTunggal}
                       onChange={(e) => setAiPgTunggal(Math.max(0, Number(e.target.value)))}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
                     />
                   </div>
                   <div>
@@ -1778,7 +1853,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                       max={20}
                       value={aiPgKompleks}
                       onChange={(e) => setAiPgKompleks(Math.max(0, Number(e.target.value)))}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
                     />
                   </div>
                   <div>
@@ -1789,7 +1864,29 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                       max={20}
                       value={aiPgKategori}
                       onChange={(e) => setAiPgKategori(Math.max(0, Number(e.target.value)))}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-teal-700 mb-1">Survei Karakter</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiSurveiKarakter}
+                      onChange={(e) => setAiSurveiKarakter(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-sky-700 mb-1">Survei Lingk. Belajar</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiSurveiLingkungan}
+                      onChange={(e) => setAiSurveiLingkungan(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
                     />
                   </div>
                 </div>
@@ -1830,7 +1927,15 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Generate {aiPgTunggal + aiPgKompleks + aiPgKategori} Soal</span>
+                      <span>
+                        Generate{' '}
+                        {aiPgTunggal +
+                          aiPgKompleks +
+                          aiPgKategori +
+                          aiSurveiKarakter +
+                          aiSurveiLingkungan}{' '}
+                        Soal
+                      </span>
                     </>
                   )}
                 </button>
@@ -2141,7 +2246,7 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
 
             <form onSubmit={handleSaveQuestionForm} className="space-y-4 text-xs">
               {/* Tipe Soal Switcher */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => handleSwitchQuestionType('pg_tunggal')}
@@ -2187,6 +2292,38 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                   <div>
                     <div className="text-xs">PG Kategori</div>
                     <div className="text-[10px] font-normal text-slate-500">Tabel pernyataan</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSwitchQuestionType('survei_karakter')}
+                  className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2 ${
+                    qForm.type === 'survei_karakter'
+                      ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <HeartHandshake className="w-4 h-4 text-teal-600 shrink-0" />
+                  <div>
+                    <div className="text-xs">Survei Karakter</div>
+                    <div className="text-[10px] font-normal text-slate-500">Sikap &amp; P5 (ANBK)</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSwitchQuestionType('survei_lingkungan_belajar')}
+                  className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2 sm:col-span-2 ${
+                    qForm.type === 'survei_lingkungan_belajar'
+                      ? 'bg-sky-50 border-sky-500 text-sky-900 font-bold'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <SchoolIcon className="w-4 h-4 text-sky-600 shrink-0" />
+                  <div>
+                    <div className="text-xs">Survei Lingkungan Belajar</div>
+                    <div className="text-[10px] font-normal text-slate-500">Iklim kelas &amp; sekolah (Sulingjar)</div>
                   </div>
                 </button>
               </div>
@@ -2237,30 +2374,91 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                 </div>
               </div>
 
-              {/* Pilihan Jawaban (PG Tunggal & PG Kompleks) */}
+              {/* Pilihan Jawaban / Skala Survei */}
               {qForm.type !== 'pg_kategori' && (
                 <div className="space-y-2 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-slate-800">
-                      Pilihan Jawaban &amp; Kunci (
-                      {qForm.type === 'pg_tunggal' ? 'Klik 1 Kunci Benar' : 'Centang Semua Kunci Benar'})
+                      {qForm.type === 'pg_tunggal'
+                        ? 'Pilihan Jawaban & Kunci (Klik 1 Kunci Benar)'
+                        : qForm.type === 'pg_kompleks'
+                        ? 'Pilihan Jawaban & Kunci (Centang Semua Kunci Benar)'
+                        : 'Opsi Skala Survei (Indikator positif opsional)'}
                     </span>
-                    {qForm.options.length < 5 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const keys = ['A', 'B', 'C', 'D', 'E'];
-                          const nextKey = keys[qForm.options.length] || `O${qForm.options.length + 1}`;
-                          setQForm({
-                            ...qForm,
-                            options: [...qForm.options, { option_key: nextKey, option_text: '', is_correct: false }],
-                          });
-                        }}
-                        className="text-[11px] font-bold text-blue-600 hover:underline"
-                      >
-                        + Tambah Opsi E
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(qForm.type === 'survei_karakter' ||
+                        qForm.type === 'survei_lingkungan_belajar') && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQForm((prev) => ({
+                                ...prev,
+                                options: [
+                                  { option_key: 'A', option_text: 'Sangat Setuju', is_correct: false },
+                                  { option_key: 'B', option_text: 'Setuju', is_correct: false },
+                                  { option_key: 'C', option_text: 'Tidak Setuju', is_correct: false },
+                                  { option_key: 'D', option_text: 'Sangat Tidak Setuju', is_correct: false },
+                                ],
+                              }))
+                            }
+                            className="px-2 py-0.5 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[10px] font-semibold"
+                          >
+                            Skala Sikap
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQForm((prev) => ({
+                                ...prev,
+                                options: [
+                                  { option_key: 'A', option_text: 'Selalu', is_correct: false },
+                                  { option_key: 'B', option_text: 'Sering', is_correct: false },
+                                  { option_key: 'C', option_text: 'Jarang', is_correct: false },
+                                  { option_key: 'D', option_text: 'Tidak Pernah', is_correct: false },
+                                ],
+                              }))
+                            }
+                            className="px-2 py-0.5 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[10px] font-semibold"
+                          >
+                            Skala Frekuensi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQForm((prev) => ({
+                                ...prev,
+                                options: [
+                                  { option_key: 'A', option_text: 'Sangat Sesuai', is_correct: false },
+                                  { option_key: 'B', option_text: 'Sesuai', is_correct: false },
+                                  { option_key: 'C', option_text: 'Kurang Sesuai', is_correct: false },
+                                  { option_key: 'D', option_text: 'Tidak Sesuai', is_correct: false },
+                                ],
+                              }))
+                            }
+                            className="px-2 py-0.5 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[10px] font-semibold"
+                          >
+                            Skala Kesesuaian
+                          </button>
+                        </>
+                      )}
+                      {qForm.options.length < 5 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const keys = ['A', 'B', 'C', 'D', 'E'];
+                            const nextKey = keys[qForm.options.length] || `O${qForm.options.length + 1}`;
+                            setQForm({
+                              ...qForm,
+                              options: [...qForm.options, { option_key: nextKey, option_text: '', is_correct: false }],
+                            });
+                          }}
+                          className="text-[11px] font-bold text-blue-600 hover:underline"
+                        >
+                          + Tambah Opsi E
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {qForm.options.map((opt, idx) => (
@@ -2273,6 +2471,9 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                             options: prev.options.map((o, i) =>
                               prev.type === 'pg_tunggal'
                                 ? { ...o, is_correct: i === idx }
+                                : prev.type === 'survei_karakter' ||
+                                  prev.type === 'survei_lingkungan_belajar'
+                                ? { ...o, is_correct: i === idx ? !o.is_correct : false }
                                 : i === idx
                                 ? { ...o, is_correct: !o.is_correct }
                                 : o
@@ -2284,7 +2485,12 @@ export const SchoolBankSoalView: React.FC<SchoolBankSoalViewProps> = ({
                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                             : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                         }`}
-                        title="Klik untuk menandai sebagai Kunci Jawaban Benar"
+                        title={
+                          qForm.type === 'survei_karakter' ||
+                          qForm.type === 'survei_lingkungan_belajar'
+                            ? 'Opsional: klik untuk menandai indikator positif'
+                            : 'Klik untuk menandai sebagai Kunci Jawaban Benar'
+                        }
                       >
                         <span>{opt.option_key}</span>
                         {opt.is_correct && <CheckCircle className="w-3.5 h-3.5" />}

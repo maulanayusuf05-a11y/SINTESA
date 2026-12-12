@@ -36,7 +36,12 @@ import {
 interface CentralAiDraftItem {
   tempId: string;
   selected: boolean;
-  type: 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+  type:
+    | 'pg_tunggal'
+    | 'pg_kompleks'
+    | 'pg_kategori'
+    | 'survei_karakter'
+    | 'survei_lingkungan_belajar';
   prompt: string;
   explanation: string;
   options: { key: string; text: string; is_correct: boolean }[];
@@ -60,6 +65,8 @@ const SUBJECT_PRESETS = [
   { code: 'PAI', name: 'Pendidikan Agama' },
   { code: 'NUM', name: 'Numerasi (AKM)' },
   { code: 'LIT', name: 'Literasi Membaca (AKM)' },
+  { code: 'SK', name: 'Survei Karakter (ANBK)' },
+  { code: 'SLB', name: 'Survei Lingkungan Belajar (ANBK)' },
 ];
 
 interface TkaBankSoalPusatViewProps {
@@ -453,6 +460,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const [aiPgTunggal, setAiPgTunggal] = useState(3);
   const [aiPgKompleks, setAiPgKompleks] = useState(1);
   const [aiPgKategori, setAiPgKategori] = useState(1);
+  const [aiSurveiKarakter, setAiSurveiKarakter] = useState(0);
+  const [aiSurveiLingkungan, setAiSurveiLingkungan] = useState(0);
   const [aiCategoryPreset, setAiCategoryPreset] = useState('Benar|Salah');
   const [aiExtraInstructions, setAiExtraInstructions] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -563,7 +572,10 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
       tempId: generateUuid(),
       selected: true,
       type:
-        item.type === 'pg_kompleks' || item.type === 'pg_kategori'
+        item.type === 'pg_kompleks' ||
+        item.type === 'pg_kategori' ||
+        item.type === 'survei_karakter' ||
+        item.type === 'survei_lingkungan_belajar'
           ? item.type
           : 'pg_tunggal',
       prompt: String(item.prompt || '').trim(),
@@ -591,7 +603,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
   const handleGenerateCentralAi = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiTopic.trim()) return;
-    const total = aiPgTunggal + aiPgKompleks + aiPgKategori;
+    const total =
+      aiPgTunggal + aiPgKompleks + aiPgKategori + aiSurveiKarakter + aiSurveiLingkungan;
     if (total <= 0) {
       setAiError('Pilih minimal 1 jumlah soal untuk dibuat oleh AI.');
       return;
@@ -612,6 +625,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
           pgTunggalCount: aiPgTunggal,
           pgKompleksCount: aiPgKompleks,
           pgKategoriCount: aiPgKategori,
+          surveiKarakterCount: aiSurveiKarakter,
+          surveiLingkunganBelajarCount: aiSurveiLingkungan,
           categoryLabels: aiCategoryPreset.split('|').map((s) => s.trim()).filter(Boolean),
           extraInstructions: aiExtraInstructions.trim() || undefined,
           provider: currentPolicy.preferredProvider,
@@ -861,6 +876,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
     if (t === 'pg_tunggal' || t === 'multiple_choice') return 'PG Tunggal';
     if (t === 'pg_kompleks') return 'PG Kompleks';
     if (t === 'pg_kategori') return 'PG Kategori';
+    if (t === 'survei_karakter') return 'Survei Karakter';
+    if (t === 'survei_lingkungan_belajar') return 'Survei Lingkungan Belajar';
     return t;
   };
 
@@ -1226,6 +1243,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               <option value="pg_tunggal">PG Tunggal</option>
               <option value="pg_kompleks">PG Kompleks</option>
               <option value="pg_kategori">PG Kategori</option>
+              <option value="survei_karakter">Survei Karakter</option>
+              <option value="survei_lingkungan_belajar">Survei Lingkungan Belajar</option>
             </select>
           </div>
 
@@ -1378,6 +1397,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               <option value="pg_tunggal">PG Tunggal</option>
               <option value="pg_kompleks">PG Kompleks</option>
               <option value="pg_kategori">PG Kategori</option>
+              <option value="survei_karakter">Survei Karakter</option>
+              <option value="survei_lingkungan_belajar">Survei Lingkungan Belajar</option>
             </select>
           </div>
 
@@ -1607,7 +1628,7 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900">Taksonomi &amp; Kategori Soal Pusat</h2>
               <p className="text-xs text-slate-500">
-                Kelompok domain soal standar (PG Tunggal, PG Kompleks, PG Kategori).
+                Kelompok domain asesmen standar ANBK/TKA (PG Tunggal, PG Kompleks, PG Kategori, Survei Karakter, Survei Lingkungan Belajar).
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2047,6 +2068,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                     <option value="pg_tunggal">PG Tunggal</option>
                     <option value="pg_kompleks">PG Kompleks</option>
                     <option value="pg_kategori">PG Kategori</option>
+                    <option value="survei_karakter">Survei Karakter</option>
+                    <option value="survei_lingkungan_belajar">Survei Lingkungan Belajar</option>
                   </select>
                 </div>
               </div>
@@ -2207,18 +2230,23 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                 <label className="block font-semibold mb-1">Tipe Soal</label>
                 <select
                   value={qForm.type}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType = e.target.value as CentralQuestionItem['type'];
+                    const isSurvey =
+                      nextType === 'survei_karakter' || nextType === 'survei_lingkungan_belajar';
                     setQForm({
                       ...qForm,
-                      type: e.target.value as CentralQuestionItem['type'],
-                      correctKeys: ['A'],
-                    })
-                  }
+                      type: nextType,
+                      correctKeys: isSurvey ? [] : ['A'],
+                    });
+                  }}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="pg_tunggal">PG Tunggal (1 Jawaban Benar)</option>
                   <option value="pg_kompleks">PG Kompleks (Banyak Jawaban Benar)</option>
                   <option value="pg_kategori">PG Kategori (Matriks Pernyataan)</option>
+                  <option value="survei_karakter">Survei Karakter (ANBK / P5)</option>
+                  <option value="survei_lingkungan_belajar">Survei Lingkungan Belajar (Sulingjar)</option>
                 </select>
               </div>
             </div>
@@ -2281,12 +2309,54 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
               </div>
             ) : (
               <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <div className="font-semibold text-slate-700">
-                  Opsi Jawaban ({qForm.type === 'pg_tunggal' ? 'pilih 1 benar' : 'centang semua yang benar'}):
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-700">
+                    {qForm.type === 'pg_tunggal'
+                      ? 'Opsi Jawaban (pilih 1 benar):'
+                      : qForm.type === 'pg_kompleks'
+                      ? 'Opsi Jawaban (centang semua yang benar):'
+                      : 'Skala / Opsi Survei (tanda centang indikator positif opsional):'}
+                  </div>
+                  {(qForm.type === 'survei_karakter' || qForm.type === 'survei_lingkungan_belajar') && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQForm({
+                            ...qForm,
+                            optA: 'Sangat Setuju',
+                            optB: 'Setuju',
+                            optC: 'Tidak Setuju',
+                            optD: 'Sangat Tidak Setuju',
+                          })
+                        }
+                        className="px-2 py-0.5 text-[10px] font-semibold bg-white border border-slate-300 hover:bg-slate-100 rounded"
+                      >
+                        Isi Skala Sikap
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQForm({
+                            ...qForm,
+                            optA: 'Selalu',
+                            optB: 'Sering',
+                            optC: 'Jarang',
+                            optD: 'Tidak Pernah',
+                          })
+                        }
+                        className="px-2 py-0.5 text-[10px] font-semibold bg-white border border-slate-300 hover:bg-slate-100 rounded"
+                      >
+                        Isi Skala Frekuensi
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {(['A', 'B', 'C', 'D'] as const).map((k) => {
                   const field = `opt${k}` as 'optA' | 'optB' | 'optC' | 'optD';
                   const checked = qForm.correctKeys.includes(k);
+                  const isSurvey =
+                    qForm.type === 'survei_karakter' || qForm.type === 'survei_lingkungan_belajar';
                   return (
                     <div key={k} className="flex items-center gap-2">
                       <input
@@ -2296,6 +2366,8 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                         onChange={() => {
                           if (qForm.type === 'pg_tunggal') {
                             setQForm({ ...qForm, correctKeys: [k] });
+                          } else if (isSurvey) {
+                            setQForm({ ...qForm, correctKeys: checked ? [] : [k] });
                           } else {
                             const next = checked
                               ? qForm.correctKeys.filter((x) => x !== k)
@@ -2629,9 +2701,9 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="font-bold text-slate-700 text-[11px] uppercase tracking-wider">
-                  Komposisi Tipe Soal
+                  Komposisi Tipe Soal &amp; Survei ANBK
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-blue-700 mb-1">
                       PG Tunggal
@@ -2668,6 +2740,32 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                       max={20}
                       value={aiPgKategori}
                       onChange={(e) => setAiPgKategori(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-teal-700 mb-1">
+                      Survei Karakter
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiSurveiKarakter}
+                      onChange={(e) => setAiSurveiKarakter(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-sky-700 mb-1">
+                      Survei Lingk. Belajar
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={aiSurveiLingkungan}
+                      onChange={(e) => setAiSurveiLingkungan(Math.max(0, Number(e.target.value)))}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold bg-white"
                     />
                   </div>
@@ -2722,7 +2820,15 @@ export const TkaBankSoalPusatView: React.FC<TkaBankSoalPusatViewProps> = ({
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Generate {aiPgTunggal + aiPgKompleks + aiPgKategori} Soal</span>
+                      <span>
+                        Generate{' '}
+                        {aiPgTunggal +
+                          aiPgKompleks +
+                          aiPgKategori +
+                          aiSurveiKarakter +
+                          aiSurveiLingkungan}{' '}
+                        Soal
+                      </span>
                     </>
                   )}
                 </button>

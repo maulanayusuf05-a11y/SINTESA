@@ -618,6 +618,24 @@ class TkaStore {
         is_active: true,
         created_at: '2026-01-10T00:00:00.000Z',
       },
+      {
+        id: 'cat-sk',
+        code: 'SK-P5',
+        name: 'Survei Karakter (Profil Pelajar Pancasila)',
+        default_type: 'survei_karakter',
+        description: 'Pengukuran sikap, nilai moral, gotong royong, kemandirian, dan karakter peserta didik standar ANBK.',
+        is_active: true,
+        created_at: '2026-01-10T00:00:00.000Z',
+      },
+      {
+        id: 'cat-slb',
+        code: 'SLB-IKLIM',
+        name: 'Survei Lingkungan Belajar (Sulingjar)',
+        default_type: 'survei_lingkungan_belajar',
+        description: 'Evaluasi iklim keamanan, kebinekaan, kenyamanan belajar, dan kualitas pembelajaran sekolah.',
+        is_active: true,
+        created_at: '2026-01-10T00:00:00.000Z',
+      },
     ];
     return this.get<QuestionCategoryItem[]>('question_categories', def);
   }
@@ -800,7 +818,12 @@ class TkaStore {
           question_number: idx + 1,
           type: sq.type,
           prompt: sq.prompt,
-          score_weight: sq.type === 'pg_tunggal' ? 1 : 2,
+          score_weight:
+            sq.type === 'pg_tunggal' ||
+            sq.type === 'survei_karakter' ||
+            sq.type === 'survei_lingkungan_belajar'
+              ? 1
+              : 2,
           explanation: sq.explanation,
           options:
             sq.type === 'pg_kategori'

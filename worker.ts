@@ -135,7 +135,7 @@ async function callWorkersAi(aiBinding: WorkersAiBinding, model: string, promptT
 
 FORMAT OUTPUT WAJIB:
 Kembalikan HANYA objek JSON murni berbentuk:
-{"questions":[{"type":"pg_tunggal|pg_kompleks|pg_kategori","prompt":"...","score_weight":1,"explanation":"...","options":[{"option_key":"A","option_text":"...","is_correct":true}],"category_labels":[],"category_statements":[]}]}
+{"questions":[{"type":"pg_tunggal|pg_kompleks|pg_kategori|survei_karakter|survei_lingkungan_belajar","prompt":"...","score_weight":1,"explanation":"...","options":[{"option_key":"A","option_text":"...","is_correct":true}],"category_labels":[],"category_statements":[]}]}
 Jangan tambahkan teks pengantar atau markdown apa pun.`;
 
   const result = await aiBinding.run(model, {
@@ -264,6 +264,8 @@ export default {
           pgTunggalCount = 3,
           pgKompleksCount = 1,
           pgKategoriCount = 1,
+          surveiKarakterCount = 0,
+          surveiLingkunganBelajarCount = 0,
           categoryLabels,
           extraInstructions,
           provider,
@@ -274,7 +276,12 @@ export default {
           return jsonResponse({ error: 'Mata pelajaran dan topik materi wajib diisi.' }, 400);
         }
 
-        const total = Number(pgTunggalCount) + Number(pgKompleksCount) + Number(pgKategoriCount);
+        const total =
+          Number(pgTunggalCount) +
+          Number(pgKompleksCount) +
+          Number(pgKategoriCount) +
+          Number(surveiKarakterCount) +
+          Number(surveiLingkunganBelajarCount);
         if (total <= 0 || total > 30) {
           return jsonResponse(
             { error: 'Jumlah total soal per proses harus antara 1 hingga 30 butir.' },
@@ -290,6 +297,8 @@ export default {
           pgTunggalCount: Number(pgTunggalCount) || 0,
           pgKompleksCount: Number(pgKompleksCount) || 0,
           pgKategoriCount: Number(pgKategoriCount) || 0,
+          surveiKarakterCount: Number(surveiKarakterCount) || 0,
+          surveiLingkunganBelajarCount: Number(surveiLingkunganBelajarCount) || 0,
           categoryLabels: Array.isArray(categoryLabels) ? categoryLabels : undefined,
           extraInstructions: extraInstructions ? String(extraInstructions) : undefined,
         });

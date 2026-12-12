@@ -1,4 +1,9 @@
-export type AiQuestionType = 'pg_tunggal' | 'pg_kompleks' | 'pg_kategori';
+export type AiQuestionType =
+  | 'pg_tunggal'
+  | 'pg_kompleks'
+  | 'pg_kategori'
+  | 'survei_karakter'
+  | 'survei_lingkungan_belajar';
 export type AiProviderId = 'auto' | 'gemini' | 'openai' | 'workers_ai';
 export type ResolvedAiProvider = 'gemini' | 'openai' | 'workers_ai';
 
@@ -32,6 +37,8 @@ export interface GenerateQuestionsInput {
   pgTunggalCount: number;
   pgKompleksCount: number;
   pgKategoriCount: number;
+  surveiKarakterCount?: number;
+  surveiLingkunganBelajarCount?: number;
   categoryLabels?: string[];
   extraInstructions?: string;
 }
@@ -48,7 +55,7 @@ export interface ParseDocumentInput {
 export const AI_QUESTION_SYSTEM_INSTRUCTION = `Anda adalah pakar pembuat dan editor soal asesmen Sekolah Dasar / Madrasah Ibtidaiyah (SD/MI) standar Asesmen Nasional (ANBK / AKM / TKA) di Indonesia.
 Anda selalu menghasilkan JSON murni sesuai skema yang diberikan, dalam Bahasa Indonesia yang baik, jelas, santun, dan sesuai usia peserta didik SD/MI.
 
-Aturan format untuk 3 tipe soal:
+Aturan format untuk 5 tipe asesmen standar ANBK:
 1. "pg_tunggal" (Pilihan Ganda Tunggal):
    - Berisi tepat 4 opsi dengan option_key "A", "B", "C", "D" (boleh 5 sampai "E" jika dokumen asli memiliki 5 opsi).
    - Tepat 1 opsi memiliki is_correct = true, sisanya false.
@@ -61,31 +68,47 @@ Aturan format untuk 3 tipe soal:
    - options: [].
    - category_labels: array berisi 2 label kategori (misalnya ["Benar", "Salah"] atau ["Sesuai", "Tidak Sesuai"] atau ["Ya", "Tidak"]).
    - category_statements: array berisi 3 sampai 5 pernyataan, masing-masing memiliki "text" (isi pernyataan) dan "correct_category" (HARUS persis sama dengan salah satu item di category_labels).
-   - prompt berisi konteks/stimulus atau instruksi seperti "Tentukan kebenaran pernyataan-pernyataan berikut berdasarkan teks/konsep di atas!".`;
+   - prompt berisi konteks/stimulus atau instruksi seperti "Tentukan kebenaran pernyataan-perataan berikut berdasarkan teks/konsep di atas!".
+4. "survei_karakter" (Survei Karakter ANBK - Profil Pelajar Pancasila):
+   - Mengukur sikap, kebiasaan positif, kejujuran, gotong royong, kemandirian, toleransi/kebinekaan, atau bernalar kritis siswa SD/MI melalui studi kasus/pernyataan perilaku sehari-hari.
+   - Berisi tepat 4 opsi ("A", "B", "C", "D") berupa pilihan sikap/tindakan paling sesuai atau skala sikap/frekuensi (misal: Sangat Setuju / Setuju / Tidak Setuju / Sangat Tidak Setuju, atau Selalu / Sering / Jarang / Tidak Pernah).
+   - Tandai tepat 1 opsi yang paling mencerminkan karakter positif Profil Pelajar Pancasila dengan is_correct = true (atau semua false jika skala persepsi murni tanpa kunci benar-salah), sisanya false.
+   - category_labels: [], category_statements: [].
+5. "survei_lingkungan_belajar" (Survei Lingkungan Belajar / Sulingjar ANBK):
+   - Mengukur persepsi siswa terhadap iklim keamanan sekolah, anti-perundungan, kenyamanan kelas, kualitas pembelajaran guru, iklim kebinekaan, serta dukungan belajar di sekolah/rumah.
+   - Berisi tepat 4 opsi ("A", "B", "C", "D") berupa skala persepsi/frekuensi atau deskripsi kondisi kelas/sekolah (misal: Sangat Sesuai / Sesuai / Kurang Sesuai / Tidak Sesuai, atau Selalu / Sering / Kadang-kadang / Tidak Pernah).
+   - Tandai 1 opsi kondisi paling ideal dengan is_correct = true (atau semua false jika survei persepsi murni), sisanya false.
+   - category_labels: [], category_statements: [].`;
 
 export function buildGenerateQuestionsPrompt(input: GenerateQuestionsInput): string {
   const labels =
     input.categoryLabels && input.categoryLabels.length >= 2
       ? input.categoryLabels
       : ['Benar', 'Salah'];
+  const skCount = input.surveiKarakterCount || 0;
+  const slbCount = input.surveiLingkunganBelajarCount || 0;
   const total =
     (input.pgTunggalCount || 0) +
     (input.pgKompleksCount || 0) +
-    (input.pgKategoriCount || 0);
+    (input.pgKategoriCount || 0) +
+    skCount +
+    slbCount;
 
-  return `Buatlah ${total} butir soal ujian untuk mata pelajaran "${input.subjectName}" Kelas ${input.gradeLevel} SD/MI.
+  return `Buatlah ${total} butir soal/instrumen asesmen untuk mata pelajaran "${input.subjectName}" Kelas ${input.gradeLevel} SD/MI.
 Topik / Materi Pokok: ${input.topic}
 Tingkat Kesulitan: ${input.difficulty || 'campuran'}
 
-Rincian jumlah soal yang WAJIB dibuat:
+Rincian jumlah butir yang WAJIB dibuat:
 - ${input.pgTunggalCount || 0} soal tipe "pg_tunggal"
 - ${input.pgKompleksCount || 0} soal tipe "pg_kompleks"
 - ${input.pgKategoriCount || 0} soal tipe "pg_kategori" (gunakan label kategori: ${JSON.stringify(labels)})
+- ${skCount} butir tipe "survei_karakter" (Survei Karakter ANBK Profil Pelajar Pancasila, 4 opsi A-D)
+- ${slbCount} butir tipe "survei_lingkungan_belajar" (Survei Lingkungan Belajar / Sulingjar ANBK, 4 opsi A-D)
 
 ${input.extraInstructions ? `Instruksi Tambahan Guru:\n${input.extraInstructions}\n` : ''}
 Pastikan:
 - Seluruh soal akurat secara keilmuan, bebas ambigu, dan sesuai kurikulum SD/MI.
-- Setiap soal memiliki "explanation" (pembahasan singkat kunci jawaban) dan "score_weight" (default 1, atau 2 untuk PG Kompleks/Kategori jika sesuai).
+- Setiap butir memiliki "explanation" (pembahasan singkat kunci jawaban atau indikator karakter/lingkungan belajar) dan "score_weight" (default 1, atau 2 untuk PG Kompleks/Kategori jika sesuai).
 - Urutkan output dalam array JSON.`;
 }
 
@@ -95,7 +118,7 @@ export function buildDocumentParsePrompt(input: ParseDocumentInput): string {
       ? input.defaultCategoryLabels
       : ['Benar', 'Salah'];
 
-  return `Ekstrak seluruh butir soal ujian dari dokumen "${input.fileName}"${
+  return `Ekstrak seluruh butir soal ujian / survei ANBK dari dokumen "${input.fileName}"${
     input.subjectName ? ` (Mata Pelajaran: ${input.subjectName}` : ''
   }${input.gradeLevel ? `, Kelas ${input.gradeLevel} SD/MI)` : input.subjectName ? ')' : ''}.
 
@@ -105,8 +128,10 @@ Pedoman ekstraksi:
    - "pg_tunggal": jika memiliki opsi A/B/C/D (atau E) dan hanya 1 jawaban benar.
    - "pg_kompleks": jika diminta memilih lebih dari 1 jawaban benar atau kunci jawabannya lebih dari satu.
    - "pg_kategori": jika berbentuk tabel pernyataan dengan pilihan kategori seperti Benar/Salah, Sesuai/Tidak Sesuai, Setuju/Tidak Setuju, Ya/Tidak (jika label tidak disebut eksplisit, gunakan ${JSON.stringify(labels)}).
+   - "survei_karakter": jika butir berupa instrumen Survei Karakter / sikap moral / Profil Pelajar Pancasila (skala Setuju-Tidak Setuju, Selalu-Tidak Pernah, atau studi kasus perilaku).
+   - "survei_lingkungan_belajar": jika butir berupa instrumen Survei Lingkungan Belajar / Sulingjar (iklim kelas, keamanan sekolah, perundungan, kualitas pembelajaran, dukungan sekolah/keluarga).
 3. Jika dokumen menyertakan kunci jawaban atau tanda jawaban benar (huruf kunci, centang, tebal, atau daftar kunci di bagian bawah dokumen), petakan dengan akurat ke "is_correct" atau "correct_category".
-4. Jika dokumen TIDAK menyertakan kunci jawaban pada suatu soal, tentukan kunci jawaban yang paling tepat berdasarkan isi soal dan beri catatan singkat di "explanation" bahwa kunci diisi otomatis oleh AI untuk ditinjau guru.
+4. Jika dokumen TIDAK menyertakan kunci jawaban pada suatu soal, tentukan kunci jawaban yang paling tepat berdasarkan isi soal (atau biarkan indikator positif pada survei) dan beri catatan singkat di "explanation" untuk ditinjau guru.
 ${input.extraInstructions ? `\nCatatan Tambahan Guru:\n${input.extraInstructions}\n` : ''}
 ${input.extractedText ? `\n--- ISI DOKUMEN ---\n${input.extractedText}\n--- AKHIR DOKUMEN ---` : ''}`;
 }
@@ -126,7 +151,13 @@ export function normalizeAiQuestions(raw: unknown): AiDraftQuestion[] {
       if (!prompt) return null;
 
       let type: AiQuestionType = 'pg_tunggal';
-      if (item.type === 'pg_kompleks' || item.type === 'pg_kategori' || item.type === 'pg_tunggal') {
+      if (
+        item.type === 'pg_kompleks' ||
+        item.type === 'pg_kategori' ||
+        item.type === 'pg_tunggal' ||
+        item.type === 'survei_karakter' ||
+        item.type === 'survei_lingkungan_belajar'
+      ) {
         type = item.type;
       }
 
@@ -204,6 +235,13 @@ export function normalizeAiQuestions(raw: unknown): AiDraftQuestion[] {
           options[0].is_correct = true;
           if (options[1]) options[1].is_correct = true;
         }
+      } else if (type === 'survei_karakter' || type === 'survei_lingkungan_belajar') {
+        const firstCorrectIdx = options.findIndex((o) => o.is_correct);
+        if (firstCorrectIdx >= 0) {
+          options.forEach((o, i) => {
+            o.is_correct = i === firstCorrectIdx;
+          });
+        }
       }
 
       return {
@@ -227,7 +265,8 @@ export const AI_QUESTIONS_RAW_JSON_SCHEMA = {
     properties: {
       type: {
         type: 'STRING',
-        description: 'Harus salah satu dari: pg_tunggal, pg_kompleks, pg_kategori',
+        description:
+          'Harus salah satu dari: pg_tunggal, pg_kompleks, pg_kategori, survei_karakter, survei_lingkungan_belajar',
       },
       prompt: {
         type: 'STRING',
@@ -239,11 +278,12 @@ export const AI_QUESTIONS_RAW_JSON_SCHEMA = {
       },
       explanation: {
         type: 'STRING',
-        description: 'Pembahasan singkat mengenai kunci jawaban',
+        description: 'Pembahasan singkat mengenai kunci jawaban atau indikator survei',
       },
       options: {
         type: 'ARRAY',
-        description: 'Diisi untuk pg_tunggal dan pg_kompleks. Kosongkan ([]) untuk pg_kategori.',
+        description:
+          'Diisi untuk pg_tunggal, pg_kompleks, survei_karakter, dan survei_lingkungan_belajar. Kosongkan ([]) untuk pg_kategori.',
         items: {
           type: 'OBJECT',
           properties: {
@@ -256,12 +296,13 @@ export const AI_QUESTIONS_RAW_JSON_SCHEMA = {
       },
       category_labels: {
         type: 'ARRAY',
-        description: 'Label kolom kategori untuk pg_kategori, misalnya ["Benar", "Salah"]. Kosongkan untuk pg_tunggal/pg_kompleks.',
+        description:
+          'Label kolom kategori untuk pg_kategori, misalnya ["Benar", "Salah"]. Kosongkan untuk tipe lainnya.',
         items: { type: 'STRING' },
       },
       category_statements: {
         type: 'ARRAY',
-        description: 'Daftar pernyataan untuk pg_kategori. Kosongkan untuk pg_tunggal/pg_kompleks.',
+        description: 'Daftar pernyataan untuk pg_kategori. Kosongkan untuk tipe lainnya.',
         items: {
           type: 'OBJECT',
           properties: {
@@ -286,7 +327,13 @@ export const AI_QUESTIONS_OBJECT_JSON_SCHEMA = {
         properties: {
           type: {
             type: 'string',
-            enum: ['pg_tunggal', 'pg_kompleks', 'pg_kategori'],
+            enum: [
+              'pg_tunggal',
+              'pg_kompleks',
+              'pg_kategori',
+              'survei_karakter',
+              'survei_lingkungan_belajar',
+            ],
           },
           prompt: { type: 'string' },
           score_weight: { type: 'number' },

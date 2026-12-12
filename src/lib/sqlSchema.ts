@@ -174,7 +174,7 @@ CREATE TABLE IF NOT EXISTS public.questions (
     bank_id UUID NOT NULL REFERENCES public.question_banks(id) ON DELETE CASCADE,
     school_id UUID NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
     question_number INT NOT NULL,
-    type VARCHAR(30) DEFAULT 'pg_tunggal' CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'multiple_choice', 'true_false', 'short_answer')),
+    type VARCHAR(30) DEFAULT 'pg_tunggal' CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'survei_karakter', 'survei_lingkungan_belajar', 'multiple_choice', 'true_false', 'short_answer')),
     prompt TEXT NOT NULL,
     image_url TEXT,
     score_weight NUMERIC(5,2) DEFAULT 1.0 NOT NULL,
@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS public.questions (
 );
 
 ALTER TABLE public.questions DROP CONSTRAINT IF EXISTS questions_type_check;
-ALTER TABLE public.questions ADD CONSTRAINT questions_type_check CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'multiple_choice', 'true_false', 'short_answer'));
+ALTER TABLE public.questions ADD CONSTRAINT questions_type_check CHECK (type IN ('pg_tunggal', 'pg_kompleks', 'pg_kategori', 'survei_karakter', 'survei_lingkungan_belajar', 'multiple_choice', 'true_false', 'short_answer'));
 ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
 
 -- 12. TABEL: question_options (Pilihan Jawaban A, B, C, D, E...)
